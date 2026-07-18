@@ -1,0 +1,19 @@
+import { NextResponse } from "next/server";
+import { processTeachingTurn } from "@/lib/domain/engine";
+import { getStoredSession, saveStoredSession, sessionPublicView } from "@/lib/server/session-store";
+
+export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+  const { id } = await context.params;
+  const found = getStoredSession(id);
+  if (!found) return NextResponse.json({ code: "session_closed", message: "This classroom has closed." }, { status: 404 });
+  try {
+    const body = await request.json() as { target?: string; text?: string; source?: "voice" | "text"; idempotencyKey?: string; version?: number };
+    if (typeof body.version === "number" && body.version !== found.session.version) return NextResponse.json({ code: "conflict", message: "This classroom changed. Refresh to use the latest state." }, { status: 409 });
+    if (!body.target || !body.text || !body.idempotencyKey) return NextResponse.json({ code: "invalid_turn", message: "Choose a target and add an explanation before sending." }, { status: 400 });
+    const result = processTeachingTurn(found.session, found.pack, { target: body.target, text: body.text, source: body.source ?? "text", idempotencyKey: body.idempotencyKey });
+    if (!result.blocked) saveStoredSession(result.session);
+    return NextResponse.json({ session: sessionPublicView(result.session, found.pack), responses: result.responses, blocked: result.blocked, message: result.message });
+  } catch (error) {
+    return NextResponse.json({ code: "turn_failed", message: error instanceof Error ? error.message : "We could not process that Teaching Turn." }, { status: 400 });
+  }
+}

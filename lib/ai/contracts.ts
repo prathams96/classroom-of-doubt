@@ -50,6 +50,34 @@ export function reasoningEffortForRole(role: GPT5Role): ReasoningEffort {
   return candidate && validEfforts.includes(candidate as ReasoningEffort) ? candidate as ReasoningEffort : ROLE_EFFORTS[role];
 }
 
+type ResponsesOutputContent = { type?: string; text?: unknown; refusal?: unknown };
+type ResponsesOutputItem = { content?: ResponsesOutputContent[]; text?: unknown; refusal?: unknown };
+type ResponsesPayload = {
+  output_text?: unknown;
+  output?: ResponsesOutputItem[];
+  status?: unknown;
+  incomplete_details?: { reason?: unknown } | null;
+};
+
+function extractResponseText(payload: ResponsesPayload): { text?: string; refusal?: string } {
+  if (typeof payload.output_text === "string" && payload.output_text.trim()) {
+    return { text: payload.output_text };
+  }
+
+  const textParts: string[] = [];
+  let refusal: string | undefined;
+  for (const item of payload.output ?? []) {
+    if (typeof item.refusal === "string" && item.refusal.trim()) refusal ??= item.refusal;
+    if (typeof item.text === "string" && item.text.trim()) textParts.push(item.text);
+    for (const content of item.content ?? []) {
+      if (content.type === "refusal" && typeof content.refusal === "string" && content.refusal.trim()) refusal ??= content.refusal;
+      if ((content.type === "output_text" || content.type === "text") && typeof content.text === "string") textParts.push(content.text);
+    }
+  }
+
+  return { text: textParts.join("").trim() || undefined, refusal };
+}
+
 export async function callGPT5Structured<T>(input: { role: GPT5Role; prompt: string; schemaName: string; schema: Record<string, unknown>; apiKey?: string }): Promise<T> {
   const apiKey = input.apiKey ?? process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error("An OpenAI API key is required for live role execution.");
@@ -66,7 +94,16 @@ export async function callGPT5Structured<T>(input: { role: GPT5Role; prompt: str
     }),
   });
   if (!response.ok) throw new Error(`The ${input.role} role request failed with ${response.status}. Check model access and the API key.`);
-  const payload = await response.json() as { output_text?: string };
-  if (!payload.output_text) throw new Error(`The ${input.role} role returned no structured output.`);
-  return JSON.parse(payload.output_text) as T;
+  const payload = await response.json() as ResponsesPayload;
+  const extracted = extractResponseText(payload);
+  if (extracted.refusal) throw new Error(`The ${input.role} role refused the request: ${extracted.refusal}`);
+  if (!extracted.text) {
+    const reason = typeof payload.incomplete_details?.reason === "string" ? payload.incomplete_details.reason : typeof payload.status === "string" ? payload.status : undefined;
+    throw new Error(reason ? `The ${input.role} role returned no text output (${reason}).` : `The ${input.role} role returned no structured output.`);
+  }
+  try {
+    return JSON.parse(extracted.text) as T;
+  } catch {
+    throw new Error(`The ${input.role} role returned invalid structured JSON.`);
+  }
 }

@@ -51,4 +51,18 @@ describe("OpenAI role contracts", () => {
     expect(body.reasoning.effort).toBe("low");
     fetchMock.mockRestore();
   });
+
+  it("parses structured JSON from raw Responses output items", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ output: [{ type: "message", content: [{ type: "output_text", text: "{\"ok\":true}" }] }] }), { status: 200 }));
+
+    await expect(callGPT5Structured<{ ok: boolean }>({ role: "evidence_evaluator", apiKey: "sk-local-test-key", prompt: "test", schemaName: "test_schema", schema: { type: "object" } })).resolves.toEqual({ ok: true });
+    fetchMock.mockRestore();
+  });
+
+  it("surfaces a model refusal instead of reporting missing structured output", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ output: [{ type: "message", content: [{ type: "refusal", refusal: "The request was refused." }] }] }), { status: 200 }));
+
+    await expect(callGPT5Structured({ role: "evidence_evaluator", apiKey: "sk-local-test-key", prompt: "test", schemaName: "test_schema", schema: { type: "object" } })).rejects.toThrow("The evidence_evaluator role refused the request: The request was refused.");
+    fetchMock.mockRestore();
+  });
 });

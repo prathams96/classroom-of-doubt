@@ -31,7 +31,8 @@ export function ClassroomClient({ sessionId }: { sessionId: string }) {
   const voiceDraftBase = useRef("");
 
   useEffect(() => {
-    fetch(`/api/sessions/${sessionId}`).then(async (response) => {
+    const controller = new AbortController();
+    fetch(`/api/sessions/${sessionId}`, { signal: controller.signal }).then(async (response) => {
       const payload = await response.json() as ApiPayload;
       if (!response.ok || !payload.session) throw new Error(payload.message ?? "This classroom has closed.");
       const nextTargets = payload.session.classmates.map((classmate) => classmate.id);
@@ -40,7 +41,11 @@ export function ClassroomClient({ sessionId }: { sessionId: string }) {
       setClue(payload.session.observeClue);
       setDiagnoses(readLocalDiagnoses(sessionId));
       setSavedDiagnosis(Object.fromEntries(payload.session.classmates.map((classmate) => [classmate.id, classmate.diagnosisSaved])));
-    }).catch((caught) => setError(caught instanceof Error ? caught.message : "This classroom has closed."));
+    }).catch((caught) => {
+      if (caught instanceof DOMException && caught.name === "AbortError") return;
+      setError(caught instanceof Error ? caught.message : "We could not load this Teaching Session.");
+    });
+    return () => controller.abort();
   }, [sessionId]);
 
   const allTargetIds = useMemo(() => session?.classmates.map((classmate) => classmate.id) ?? [], [session]);
@@ -50,7 +55,8 @@ export function ClassroomClient({ sessionId }: { sessionId: string }) {
 
   useEffect(() => {
     if (!clue) return;
-    const frame = requestAnimationFrame(() => document.getElementById(`transcript-entry-${clue.entryId}`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const frame = requestAnimationFrame(() => document.getElementById(`transcript-entry-${clue.entryId}`)?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "center" }));
     return () => cancelAnimationFrame(frame);
   }, [clue]);
 
@@ -65,7 +71,11 @@ export function ClassroomClient({ sessionId }: { sessionId: string }) {
   const updateDiagnosis = (classmateId: string, text: string) => {
     const next = { ...diagnoses, [classmateId]: text };
     setDiagnoses(next);
-    localStorage.setItem(`classroom-diagnoses-${sessionId}`, JSON.stringify(next));
+    try {
+      localStorage.setItem(`classroom-diagnoses-${sessionId}`, JSON.stringify(next));
+    } catch {
+      setError("This browser could not save the draft note locally. Keep this tab open until you save the note to the session.");
+    }
     setSavedDiagnosis((saved) => ({ ...saved, [classmateId]: false }));
   };
 
@@ -74,13 +84,18 @@ export function ClassroomClient({ sessionId }: { sessionId: string }) {
     const text = diagnoses[classmateId] ?? "";
     setBusy(true);
     setError("");
-    const response = await fetch(`/api/sessions/${sessionId}/diagnoses/${classmateId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, version: session.version }) });
-    const payload = await response.json() as ApiPayload;
-    if (!response.ok || !payload.session) { setError(payload.message ?? "We could not save that note."); setBusy(false); return; }
-    setSession(payload.session);
-    setSavedDiagnosis((saved) => ({ ...saved, [classmateId]: true }));
-    setStatus(`${session.classmates.find((item) => item.id === classmateId)?.name ?? "Diagnosis"} note saved privately.`);
-    setBusy(false);
+    try {
+      const response = await fetch(`/api/sessions/${sessionId}/diagnoses/${classmateId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, version: session.version }) });
+      const payload = await response.json() as ApiPayload;
+      if (!response.ok || !payload.session) throw new Error(payload.message ?? "We could not save that private note.");
+      setSession(payload.session);
+      setSavedDiagnosis((saved) => ({ ...saved, [classmateId]: true }));
+      setStatus(`${session.classmates.find((item) => item.id === classmateId)?.name ?? "Diagnosis"} note saved privately.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? `${caught.message} Your text is still here; try saving again.` : "We could not save that private note. Your text is still here; try again.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const submitTurn = async () => {
@@ -95,30 +110,41 @@ export function ClassroomClient({ sessionId }: { sessionId: string }) {
     setBusy(true);
     setError("");
     setStatus("Checking your explanation against the Classmates' reasoning…");
-    const response = await fetch(`/api/sessions/${sessionId}/turns`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: allTargetsSelected ? "classroom" : selectedTargets[0], targets: selectedTargets, text: draft, source, idempotencyKey: crypto.randomUUID(), version: session.version }) });
-    const payload = await response.json() as ApiPayload;
-    if (!response.ok || !payload.session) { setError(payload.message ?? "We could not process that explanation."); setStatus("Your draft is still here · try again when ready"); setBusy(false); return; }
-    setSession(payload.session);
-    if (!payload.blocked) {
-      setDraft("");
-      setSource("text");
-      voiceDraftBase.current = "";
+    try {
+      const response = await fetch(`/api/sessions/${sessionId}/turns`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: allTargetsSelected ? "classroom" : selectedTargets[0], targets: selectedTargets, text: draft, source, idempotencyKey: crypto.randomUUID(), version: session.version }) });
+      const payload = await response.json() as ApiPayload;
+      if (!response.ok || !payload.session) throw new Error(payload.message ?? "We could not check that explanation.");
+      setSession(payload.session);
+      if (!payload.blocked) {
+        setDraft("");
+        setSource("text");
+        voiceDraftBase.current = "";
+      }
+      setStatus(payload.blocked ? payload.message ?? "That request cannot be answered during teaching." : `${targetHeadline} checked · ${payload.responses?.length ? `${payload.responses.length} ${payload.responses.length === 1 ? "reply" : "replies"} added.` : "keep watching the transcript for evidence."}`);
+    } catch (caught) {
+      setError(caught instanceof Error ? `${caught.message} Your explanation is still here; check your connection and try again.` : "We could not check that explanation. Your draft is still here; try again.");
+      setStatus("Your explanation is still here.");
+    } finally {
+      setBusy(false);
     }
-    setStatus(payload.blocked ? payload.message ?? "That request cannot be answered during teaching." : `${targetHeadline} checked · ${payload.responses?.length ? `${payload.responses.length} ${payload.responses.length === 1 ? "reply" : "replies"} added.` : "keep watching the transcript for evidence."}`);
-    setBusy(false);
   };
 
   const observe = async () => {
     if (!session || busy || !session.observeAvailable) return;
     setBusy(true);
     setError("");
-    const response = await fetch(`/api/sessions/${sessionId}/observe`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: session.version }) });
-    const payload = await response.json() as ApiPayload;
-    if (!response.ok || !payload.session || !payload.clue) { setError(payload.message ?? "There is no unresolved clue to spotlight right now."); setBusy(false); return; }
-    setSession(payload.session);
-    setClue(payload.clue);
-    setStatus(`Clue spotted in ${payload.clue.speakerName}'s latest unresolved message.`);
-    setBusy(false);
+    try {
+      const response = await fetch(`/api/sessions/${sessionId}/observe`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: session.version }) });
+      const payload = await response.json() as ApiPayload;
+      if (!response.ok || !payload.session || !payload.clue) throw new Error(payload.message ?? "There is no unresolved clue to highlight right now.");
+      setSession(payload.session);
+      setClue(payload.clue);
+      setStatus(`Clue highlighted in ${payload.clue.speakerName}'s latest unresolved message.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? `${caught.message} Try again, or continue teaching without a clue.` : "We could not highlight a clue. Try again, or continue teaching.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const finish = async () => {
@@ -128,20 +154,25 @@ export function ClassroomClient({ sessionId }: { sessionId: string }) {
     const unsaved = session.classmates.filter((classmate) => !savedDiagnosis[classmate.id]);
     setBusy(true);
     setError("");
-    let current = session;
-    for (const classmate of unsaved) {
-      const saveResponse = await fetch(`/api/sessions/${sessionId}/diagnoses/${classmate.id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: diagnoses[classmate.id], version: current.version }) });
-      const savePayload = await saveResponse.json() as ApiPayload;
-      if (!saveResponse.ok || !savePayload.session) { setError(savePayload.message ?? "Save each diagnosis before starting the final check."); setBusy(false); return; }
-      current = savePayload.session;
+    try {
+      let current = session;
+      for (const classmate of unsaved) {
+        const saveResponse = await fetch(`/api/sessions/${sessionId}/diagnoses/${classmate.id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: diagnoses[classmate.id], version: current.version }) });
+        const savePayload = await saveResponse.json() as ApiPayload;
+        if (!saveResponse.ok || !savePayload.session) throw new Error(savePayload.message ?? `We could not save the private note for ${classmate.name}.`);
+        current = savePayload.session;
+      }
+      const response = await fetch(`/api/sessions/${sessionId}/finish`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: current.version }) });
+      const payload = await response.json() as ApiPayload;
+      if (!response.ok || !payload.report) throw new Error(payload.message ?? "We could not start the final check.");
+      window.location.href = `/session/${sessionId}/report`;
+    } catch (caught) {
+      setError(caught instanceof Error ? `${caught.message} Your notes are still here; check your connection and try again.` : "We could not start the final check. Your notes are still here; try again.");
+      setBusy(false);
     }
-    const response = await fetch(`/api/sessions/${sessionId}/finish`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: current.version }) });
-    const payload = await response.json() as ApiPayload;
-    if (!response.ok || !payload.report) { setError(payload.message ?? "The final check could not start."); setBusy(false); return; }
-    window.location.href = `/session/${sessionId}/report`;
   };
 
-  if (error && !session) return <main className="session-shell"><header className="topbar"><Brand /></header><div className="closed-state"><div className="eyebrow">Classroom closed</div><h1>That clue has gone cold.</h1><p>{error}</p><a className="button button-primary" href="/">Choose another Concept Pack</a></div></main>;
+  if (error && !session) return <main className="session-shell"><header className="topbar"><Brand /></header><div className="closed-state"><div className="eyebrow">Session unavailable</div><h1>We could not load this Teaching Session.</h1><p>{error}</p><div className="closed-actions"><button className="button button-primary" type="button" onClick={() => window.location.reload()}>Try loading again</button><a className="button button-quiet" href="/">Choose another Concept Pack</a></div></div></main>;
   if (!session) return <div className="loading-state" role="status"><h1>Setting the clues…</h1><p>Three Classmates are waiting for your first explanation.</p></div>;
 
   const handleVoiceActiveChange = (active: boolean) => {
@@ -155,7 +186,7 @@ export function ClassroomClient({ sessionId }: { sessionId: string }) {
     setError("");
   };
 
-  return <main className="session-shell"><SessionHeader title={session.pack.title} subject={session.pack.subject} remainingTurns={session.remainingTurns} /><div className="classroom-layout"><aside className="rail notebook-rail"><div className="rail-card"><div className="rail-title"><span>Private diagnosis notes</span><small>only you</small></div><p className="notebook-intro">For each Classmate, name the faulty rule underneath their answer. These notes are checked later, not shown during teaching.</p>{session.classmates.map((classmate) => <div className="diagnosis-item" key={classmate.id}><label className="diagnosis-label" htmlFor={`diagnosis-${classmate.id}`}><span>{classmate.name}</span><span className="diagnosis-count">{(diagnoses[classmate.id] ?? "").length}/300</span></label><textarea id={`diagnosis-${classmate.id}`} className={`diagnosis-input ${savedDiagnosis[classmate.id] ? "saved" : ""}`} maxLength={300} value={diagnoses[classmate.id] ?? ""} onChange={(event) => updateDiagnosis(classmate.id, event.target.value)} placeholder="What rule is underneath?" /><button className="notebook-save" type="button" disabled={busy || !diagnoses[classmate.id]?.trim()} onClick={() => saveOneDiagnosis(classmate.id)}>{savedDiagnosis[classmate.id] ? "Saved" : "Save note"}</button></div>)}</div></aside><section className="classroom-main"><div className="classroom-intro"><strong>{selectedTargetNames.length === 1 ? `Explaining to ${selectedTargetNames[0]}` : targetHeadline}</strong><p>{selectedTargetNames.length === 1 ? "This explanation will be checked against this Classmate's reasoning. Add another Classmate below when the same explanation should reach more people." : "Choose one or more Classmates, then explain the reasoning in your own words. You can change the audience before every submission."}</p></div><div className="transcript" role="log" aria-live="polite" aria-label="Classroom transcript">{session.transcript.map((entry) => <TranscriptBubble entry={entry} classmateNames={Object.fromEntries(session.classmates.map((classmate) => [classmate.id, classmate.name]))} key={entry.id} highlighted={clue?.entryId === entry.id} />)}</div><div className="composer"><div className="composer-heading"><div><span className="composer-title">Your explanation</span><p className="composer-subtitle">Choose the audience, then speak or type. Nothing is submitted until you press the button.</p></div><span className="turn-badge">{session.remainingTurns} turn{session.remainingTurns === 1 ? "" : "s"} left</span></div><div className="target-section"><span className="target-label">Who should hear this?</span><div className="target-picker" role="group" aria-label="Choose who hears this explanation"><button className={`target-button ${allTargetsSelected ? "selected" : ""}`} type="button" aria-pressed={allTargetsSelected} onClick={() => setSelectedTargets(allTargetIds)}>All classmates <span className="target-count">{allTargetIds.length}</span></button>{session.classmates.map((classmate) => <button key={classmate.id} className={`target-button ${selectedTargets.includes(classmate.id) ? "selected" : ""}`} type="button" aria-pressed={selectedTargets.includes(classmate.id)} onClick={() => toggleTarget(classmate.id)}>{classmate.name}</button>)}</div><p className="target-help">{selectedTargets.length ? `${targetHeadline} will be evaluated. Up to two Classmates may reply in the transcript.` : "Select at least one Classmate to enable submission."}</p></div><div className="observe-row"><div className="observe-copy"><strong>Need a hint?</strong><p>Spot the newest message from a Classmate whose reasoning still needs evidence. This costs one turn and never reveals the answer.</p></div><button className="button button-quiet observe-button" type="button" disabled={busy || !session.observeAvailable} onClick={observe}>{session.observeUsed ? "Clue spotted" : session.observeAvailable ? "Spot an unresolved clue · 1 turn" : "No unresolved clue right now"}</button></div><div className="voice-mode-panel"><div className="voice-mode-copy"><span className="target-label">Voice input</span><p>{voiceMode === "push-to-talk" ? "Hold while you explain; release when you are done." : "Speak normally; the mic stops after about 3.3 seconds of silence."}</p></div><div className="voice-mode-picker" role="group" aria-label="Voice input mode"><button className={`voice-mode-button ${voiceMode === "push-to-talk" ? "selected" : ""}`} type="button" aria-pressed={voiceMode === "push-to-talk"} disabled={busy || voiceActive} onClick={() => setVoiceMode("push-to-talk")}>Hold to talk</button><button className={`voice-mode-button ${voiceMode === "auto-detect" ? "selected" : ""}`} type="button" aria-pressed={voiceMode === "auto-detect"} disabled={busy || voiceActive} onClick={() => setVoiceMode("auto-detect")}>Auto-stop after silence</button></div></div><textarea className="draft-editor" value={draft} onChange={(event) => { setDraft(event.target.value); setSource("text"); if (!voiceActive) voiceDraftBase.current = event.target.value; }} maxLength={2000} placeholder="Explain the rule in your own words. Edit your draft before submitting." aria-label="Your explanation" /><div className="composer-actions"><PushToTalk mode={voiceMode} resetSignal={stopVoiceSignal} disabled={busy || session.remainingTurns === 0} onActiveChange={handleVoiceActiveChange} onDraft={handleVoiceDraft} /><span className="char-count">{draft.length}/2,000 characters</span><button className="button button-primary" type="button" disabled={busy || session.remainingTurns === 0 || (!draft.trim() && !voiceActive) || !selectedTargets.length} onClick={submitTurn}>{busy ? "Checking…" : voiceActive ? "Stop voice to review" : "Submit explanation"} <span aria-hidden="true">↗</span></button></div>{error && <div className="error-banner" role="alert">{error}</div>}<div className="response-status" role="status">{status}</div></div></section><aside className="rail classmate-rail"><div className="rail-card"><div className="rail-title"><span>Classmates</span><small>their reasoning stays hidden</small></div><div className="classmate-stack">{session.classmates.map((classmate) => { const included = selectedTargets.includes(classmate.id); return <article className={`classmate-card ${classmate.recentSpeaking ? "speaking" : ""} ${included ? "selected" : ""}`} key={classmate.id}><div className="classmate-top"><Avatar avatarKey={classmate.avatarKey} name={classmate.name} /><div><p className="classmate-name">{classmate.name}</p><p className="classmate-style">{classmate.participationStyle}</p></div></div><p className="classmate-cue">{classmate.visibleCue}</p><p className="classmate-description">{classmate.visibleDescription}</p><button className="target-card-button" type="button" aria-pressed={included} onClick={() => toggleTarget(classmate.id)}>{allTargetsSelected ? `Focus on ${classmate.name}` : included ? "Included" : `Include ${classmate.name}`}</button></article>; })}</div></div><div className="rail-card"><div className="rail-title"><span>Ready for the final check?</span></div><p className="notebook-intro">When every private note names a specific faulty rule, each Classmate will answer a new problem.</p><button className="button button-primary" type="button" disabled={busy} onClick={finish} style={{ width: "100%", marginTop: 10 }}>{busy ? "Preparing…" : "Start final check"}</button></div></aside></div></main>;
+  return <main className="session-shell" aria-busy={busy}><SessionHeader title={session.pack.title} subject={session.pack.subject} remainingTurns={session.remainingTurns} /><div className="classroom-layout"><aside className="rail notebook-rail"><div className="rail-card"><div className="rail-title"><span>Private diagnosis notes</span><small>only you</small></div><p className="notebook-intro">For each Classmate, name the faulty rule underneath their answer. These notes are checked later and stay hidden during teaching.</p>{session.classmates.map((classmate) => <div className="diagnosis-item" key={classmate.id}><label className="diagnosis-label" htmlFor={`diagnosis-${classmate.id}`}><span>{classmate.name}</span><span className="diagnosis-count">{(diagnoses[classmate.id] ?? "").length}/300 characters</span></label><textarea id={`diagnosis-${classmate.id}`} className={`diagnosis-input ${savedDiagnosis[classmate.id] ? "saved" : ""}`} maxLength={300} value={diagnoses[classmate.id] ?? ""} onChange={(event) => updateDiagnosis(classmate.id, event.target.value)} placeholder="Name the faulty rule behind this answer" /><button className="notebook-save" type="button" disabled={busy || !diagnoses[classmate.id]?.trim()} onClick={() => saveOneDiagnosis(classmate.id)}>{savedDiagnosis[classmate.id] ? "Note saved" : `Save ${classmate.name}'s note`}</button></div>)}</div></aside><section className="classroom-main"><div className="classroom-intro"><strong>{selectedTargetNames.length === 1 ? `Explaining to ${selectedTargetNames[0]}` : targetHeadline}</strong><p>{selectedTargetNames.length === 1 ? "This explanation will be checked against this Classmate's reasoning. Select another Classmate below if the same explanation should reach them too." : "Choose one or more Classmates, then explain the reasoning in your own words. You can change the audience before each turn."}</p></div><div className="transcript" role="log" aria-live="polite" aria-relevant="additions text" aria-label="Classroom transcript">{session.transcript.map((entry) => <TranscriptBubble entry={entry} classmateNames={Object.fromEntries(session.classmates.map((classmate) => [classmate.id, classmate.name]))} key={entry.id} highlighted={clue?.entryId === entry.id} />)}</div><div className="composer"><div className="composer-heading"><div><span className="composer-title">Your explanation</span><p className="composer-subtitle">Choose the audience, then speak or type. You can review your explanation before submitting it.</p></div><span className="turn-badge">{session.remainingTurns} turn{session.remainingTurns === 1 ? "" : "s"} left</span></div><div className="target-section"><span className="target-label">Who should hear this?</span><div className="target-picker" role="group" aria-label="Choose who hears this explanation"><button className={`target-button ${allTargetsSelected ? "selected" : ""}`} type="button" aria-pressed={allTargetsSelected} onClick={() => setSelectedTargets(allTargetIds)}>All classmates <span className="target-count">{allTargetIds.length}</span></button>{session.classmates.map((classmate) => <button key={classmate.id} className={`target-button ${selectedTargets.includes(classmate.id) ? "selected" : ""}`} type="button" aria-pressed={selectedTargets.includes(classmate.id)} onClick={() => toggleTarget(classmate.id)}>{classmate.name}</button>)}</div><p className="target-help">{selectedTargets.length ? `${targetHeadline} will hear this explanation. Up to two Classmates may reply.` : "Choose at least one Classmate before submitting."}</p></div><div className="observe-row"><div className="observe-copy"><strong>Need a clue?</strong><p>Highlight the newest message that still needs a better explanation. This uses one turn but does not reveal the faulty rule.</p></div><button className="button button-quiet observe-button" type="button" disabled={busy || !session.observeAvailable} onClick={observe}>{session.observeUsed ? "Clue highlighted" : session.observeAvailable ? "Highlight a clue · uses 1 turn" : "No unresolved clue right now"}</button></div><div className="voice-mode-panel"><div className="voice-mode-copy"><span className="target-label">Voice input</span><p>{voiceMode === "push-to-talk" ? "Hold while you explain; release when you are done." : "Speak normally; the microphone stops after about three seconds of silence."}</p></div><div className="voice-mode-picker" role="group" aria-label="Voice input mode"><button className={`voice-mode-button ${voiceMode === "push-to-talk" ? "selected" : ""}`} type="button" aria-pressed={voiceMode === "push-to-talk"} disabled={busy || voiceActive} onClick={() => setVoiceMode("push-to-talk")}>Hold to talk</button><button className={`voice-mode-button ${voiceMode === "auto-detect" ? "selected" : ""}`} type="button" aria-pressed={voiceMode === "auto-detect"} disabled={busy || voiceActive} onClick={() => setVoiceMode("auto-detect")}>Stop after silence</button></div></div><textarea className="draft-editor" value={draft} onChange={(event) => { setDraft(event.target.value); setSource("text"); if (!voiceActive) voiceDraftBase.current = event.target.value; }} maxLength={2000} placeholder="Explain the reasoning in your own words" aria-label="Your explanation" aria-describedby="explanation-limit" /><div className="composer-actions"><PushToTalk mode={voiceMode} resetSignal={stopVoiceSignal} disabled={busy || session.remainingTurns === 0} onActiveChange={handleVoiceActiveChange} onDraft={handleVoiceDraft} /><span className="char-count" id="explanation-limit">{draft.length}/2,000 characters</span><button className="button button-primary" type="button" disabled={busy || session.remainingTurns === 0 || (!draft.trim() && !voiceActive) || !selectedTargets.length} onClick={submitTurn}>{busy ? "Checking explanation…" : voiceActive ? "Stop voice to review" : "Submit explanation"} <span aria-hidden="true">↗</span></button></div>{error && <div className="error-banner" role="alert">{error}</div>}<div className="response-status" role="status">{status}</div></div></section><aside className="rail classmate-rail"><div className="rail-card"><div className="rail-title"><span>Classmates</span><small>their faulty rules stay hidden</small></div><div className="classmate-stack">{session.classmates.map((classmate) => { const included = selectedTargets.includes(classmate.id); return <article className={`classmate-card ${classmate.recentSpeaking ? "speaking" : ""} ${included ? "selected" : ""}`} key={classmate.id}><div className="classmate-top"><Avatar avatarKey={classmate.avatarKey} name={classmate.name} /><div><p className="classmate-name">{classmate.name}</p><p className="classmate-style">{classmate.participationStyle}</p></div></div><p className="classmate-cue">{classmate.visibleCue}</p><p className="classmate-description">{classmate.visibleDescription}</p><button className="target-card-button" type="button" aria-pressed={included} onClick={() => toggleTarget(classmate.id)}>{allTargetsSelected ? `Explain only to ${classmate.name}` : included ? `Stop including ${classmate.name}` : `Include ${classmate.name}`}</button></article>; })}</div></div><div className="rail-card"><div className="rail-title"><span>Ready for the final check?</span></div><p className="notebook-intro">After you save one specific diagnosis for every Classmate, they will each answer a new problem.</p><button className="button button-primary" type="button" disabled={busy} onClick={finish} style={{ width: "100%", marginTop: 10 }}>{busy ? "Preparing final check…" : "Start final check"}</button></div></aside></div></main>;
 }
 
 function TranscriptBubble({ entry, highlighted, classmateNames }: { entry: TranscriptEntry; highlighted: boolean; classmateNames: Record<string, string> }) {

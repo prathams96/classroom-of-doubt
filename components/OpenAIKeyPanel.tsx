@@ -11,34 +11,83 @@ export function OpenAIKeyPanel() {
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    fetch("/api/openai-session").then(async (response) => {
+    const controller = new AbortController();
+    fetch("/api/openai-session", { signal: controller.signal }).then(async (response) => {
       const payload = await response.json() as { live?: boolean };
       setState(payload.live ? "connected" : "demo");
-    }).catch(() => setState("demo"));
+    }).catch((caught) => {
+      if (caught instanceof DOMException && caught.name === "AbortError") return;
+      setState("demo");
+    });
+    return () => controller.abort();
   }, []);
 
   const connect = async () => {
     if (!apiKey.trim() || busy) return;
     setBusy(true);
     setMessage("");
-    const response = await fetch("/api/openai-session", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey }) });
-    const payload = await response.json() as { live?: boolean; message?: string };
-    if (!response.ok || !payload.live) {
-      setMessage(payload.message ?? "Live OpenAI could not be enabled.");
+    try {
+      const response = await fetch("/api/openai-session", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey }) });
+      const payload = await response.json() as { live?: boolean; message?: string };
+      if (!response.ok || !payload.live) {
+        setMessage(payload.message ?? "We could not enable live mode. Check the key and try again.");
+        setState("demo");
+      } else {
+        setApiKey("");
+        setState("connected");
+        setMessage("Live mode is ready in this browser tab.");
+      }
+    } catch {
+      setMessage("We could not reach the local server. Check your connection and try again, or continue in fallback mode.");
       setState("demo");
-    } else {
-      setApiKey("");
-      setState("connected");
-      setMessage("Live roles are enabled for this local tab.");
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   };
 
   const disconnect = async () => {
-    await fetch("/api/openai-session", { method: "DELETE" });
-    setState("demo");
-    setMessage("Live access removed from this tab.");
+    if (busy) return;
+    setBusy(true);
+    try {
+      const response = await fetch("/api/openai-session", { method: "DELETE" });
+      if (!response.ok) throw new Error("disconnect failed");
+      setState("demo");
+      setMessage("Live access was removed from this browser tab.");
+    } catch {
+      setMessage("We could not turn off live mode. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  return <section className="live-key-card" aria-labelledby="live-key-title"><div className="live-key-head"><div><div className="eyebrow">Optional live mode</div><h2 id="live-key-title">Bring your own OpenAI key</h2></div><span className={`live-state ${state === "connected" ? "connected" : ""}`}><span aria-hidden="true" />{state === "checking" ? "Checking…" : state === "connected" ? "Live connected" : "Fallback mode"}</span></div><p>Enter a key to run the GPT-5.6 role contracts and live transcription while testing locally. The key is sent to this local server, held in process memory for four hours, and never written to browser storage or the repository.</p>{state !== "connected" && <div className="live-key-form"><label htmlFor="openai-api-key">OpenAI API key</label><div className="live-key-input"><input id="openai-api-key" type="password" autoComplete="off" spellCheck={false} value={apiKey} onChange={(event) => setApiKey(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void connect(); }} placeholder="sk-…" /><button className="button button-primary" type="button" onClick={connect} disabled={busy || !apiKey.trim()}>{busy ? "Checking…" : "Enable live mode"}</button></div></div>}{state === "connected" && <button className="button button-quiet" type="button" onClick={disconnect}>Use fallback mode</button>}{message && <p className="live-key-message" role="status">{message}</p>}<small>Local testing only. Never enter a key on a public deployment you do not control.</small></section>;
+  return (
+    <details className="live-key-card" aria-labelledby="live-key-title" aria-busy={busy}>
+      <summary className="live-key-summary">
+        <div>
+          <span className="live-key-context">Optional live mode</span>
+          <h2 id="live-key-title">Bring your own OpenAI key</h2>
+        </div>
+        <span className={`live-state ${state === "connected" ? "connected" : ""}`}>
+          <span aria-hidden="true" />
+          {state === "checking" ? "Checking connection…" : state === "connected" ? "Live mode connected" : "Fallback mode ready"}
+        </span>
+        <span className="live-key-chevron" aria-hidden="true">⌄</span>
+      </summary>
+      <div className="live-key-content">
+        <p>For local testing, enter a key to use live AI responses and voice transcription. This local server keeps the key in memory for four hours; it is never saved in browser storage or the repository.</p>
+        {state !== "connected" && (
+          <form className="live-key-form" onSubmit={(event) => { event.preventDefault(); void connect(); }}>
+            <label htmlFor="openai-api-key">OpenAI API key</label>
+            <div className="live-key-input">
+              <input id="openai-api-key" type="password" autoComplete="off" spellCheck={false} value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder="sk-…" aria-describedby="openai-key-safety" />
+              <button className="button button-primary" type="submit" disabled={busy || !apiKey.trim()}>{busy ? "Checking key…" : "Enable live mode"}</button>
+            </div>
+          </form>
+        )}
+        {state === "connected" && <button className="button button-quiet" type="button" onClick={disconnect} disabled={busy}>{busy ? "Switching…" : "Switch to fallback mode"}</button>}
+        {message && <p className="live-key-message" role="status">{message}</p>}
+        <small id="openai-key-safety">Local testing only. Never enter a key on a public deployment you do not control.</small>
+      </div>
+    </details>
+  );
 }

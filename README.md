@@ -1,5 +1,21 @@
 # Classroom of Doubt
 
+<p align="center">
+  <img src="docs/assets/classroom-of-doubt-thumbnail.png" alt="Classroom of Doubt: three simulated Classmates connected to hidden questions on an investigation board" width="900" />
+</p>
+
+<p align="center">
+  <strong>Teach three different minds. Find the faulty rules. Prove the learning transfers.</strong>
+</p>
+
+<p align="center">
+  <a href="#the-90-second-judge-path">90-second judge path</a>
+  ·
+  <a href="#how-gpt-56-is-used">GPT-5.6 architecture</a>
+  ·
+  <a href="#run-the-public-build-locally">Run locally</a>
+</p>
+
 > You can repeat the right answer and still misunderstand the idea.
 
 Most study tools respond by explaining the material again. Classroom of Doubt turns the relationship around: the Learner must teach three simulated Classmates, each reasoning from a different hidden misconception.
@@ -9,6 +25,42 @@ One Classmate may think a streak changes the next coin flip. Another may confuse
 The result is not a score. It is an evidence-linked learning report showing what the Learner diagnosed, which explanation changed the reasoning, where doubt remained, and whether the repair transferred.
 
 **Classroom of Doubt is a misconception-diagnosis game for self-directed high-school and university Learners reviewing STEM material.**
+
+## Try it with your own OpenAI key
+
+The public repository includes a local bring-your-own-key flow:
+
+1. Start the app locally.
+2. Expand **Bring your own OpenAI key** on the landing page.
+3. Enter a key to activate GPT-5.6 evaluation, Classmate dialogue, transfer checks, reporting, and live transcription.
+
+The key is validated server-side, held only in the local Node.js process for four hours, and associated with an HttpOnly cookie. It is not written to browser storage, application logs, or the repository. Use the in-UI key flow only on a deployment you control.
+
+No key is required to inspect the complete deterministic path. It uses the same session APIs, Concept Packs, Evidence Gate engine, hidden-state-safe payloads, exit flow, and report renderer.
+
+## The 90-second judge path
+
+Choose **Introductory probability**. The fastest way to see the product's central claim is to compare an answer with an explanation:
+
+1. Target Maya and submit: `That's wrong. The next flip is 50%.`
+2. Notice that she questions the claim instead of accepting the correction.
+3. Follow with: `Each coin toss is independent. The coin has no memory of previous results, so a streak does not change the next toss. The probability is still 50%.`
+4. Watch the targeted reasoning move her toward transfer readiness.
+5. Teach Jonah the difference between independence and mutual exclusivity, and teach Leila that expected value is a long-run average rather than a guarantee.
+6. Save one specific diagnosis for each Classmate, start the final check, and inspect the unseen problems and evidence-linked report.
+
+What to look for:
+
+- **Coherence before compliance:** a correct answer or confident correction is insufficient.
+- **Different minds require different explanations:** each Classmate preserves a distinct faulty rule.
+- **Transfer beats agreement:** the final check evaluates reasoning on a new problem.
+- **Evidence over scores:** the report cites the Learner's exact teaching instead of producing an opaque grade.
+
+## Why I built it
+
+As a postgraduate student, I use AI constantly to learn. I began noticing that an explanation could feel completely clear in the chat and still be difficult to reconstruct later without it. Research gave that experience a useful design direction: unguarded AI can improve assisted performance while weakening independent performance, and ready-made synthesis can remove some of the effort through which learners build deeper, personally owned knowledge ([Bastani et al., 2025](https://doi.org/10.1073/pnas.2422633122); [Melumad and Yun, 2025](https://doi.org/10.1093/pnasnexus/pgaf316)).
+
+The answer was not to reject AI, but to reverse who does the explaining. Classroom of Doubt uses AI to create retrieval, explanation, diagnosis, and metacognitive friction—to act as an aid to thinking rather than a shortcut around it.
 
 ## Why learn by teaching?
 
@@ -85,7 +137,7 @@ Codex was used as an engineering collaborator across the complete build rather t
 
 The implementation trail, role boundaries, and Build Week proof are recorded in [`docs/codex-proof.md`](docs/codex-proof.md). Architectural decisions are captured in [`docs/adr`](docs/adr).
 
-## Run it locally
+## Run the public build locally
 
 Requirements: Node.js 20.9+ and npm.
 
@@ -97,7 +149,7 @@ npm run dev
 
 Open <http://localhost:3000>. No account or API key is required for the deterministic demo path.
 
-To exercise the live GPT-5.6 path, expand **Bring your own OpenAI key** on the landing page before starting a session. The key is validated, held only in the local Node.js process for four hours, and associated with an HttpOnly session cookie. It is not written to browser storage, logs, or the repository. Use this local key-entry flow only on a deployment you control.
+To exercise the live GPT-5.6 path, expand **Bring your own OpenAI key** on the landing page before starting a session.
 
 You can also configure `OPENAI_API_KEY` in `.env.local`. Leave `OPENAI_MODEL` and `OPENAI_REASONING_EFFORT` unset to use the role-specific defaults, or use role overrides such as:
 
@@ -105,18 +157,6 @@ You can also configure `OPENAI_API_KEY` in `.env.local`. Leave `OPENAI_MODEL` an
 OPENAI_MODEL_TRANSFER_EVALUATOR=gpt-5.6-sol
 OPENAI_REASONING_EFFORT_TRANSFER_EVALUATOR=high
 ```
-
-## A reliable demo path
-
-Choose **Introductory probability** and begin teaching. For the clearest demonstration:
-
-1. Target Maya and explain why earlier independent outcomes do not change the next trial's probability.
-2. Target Jonah separately and contrast independence with mutual exclusivity.
-3. Target Leila and explain why expected value is a long-run average rather than a guarantee.
-4. Write a specific private diagnosis for each Classmate.
-5. Start the final check and inspect the report's teaching excerpts, new-problem answers, and next steps.
-
-Without a live key, the same flow runs through a deterministic evaluator and Classmate actors. This is a reproducible fallback—not a prerecorded click-through. It uses the real session API, Concept Packs, state engine, hidden-state-safe payloads, and report renderer. Live mode replaces the bounded evaluation, dialogue, transfer, and report roles with GPT-5.6.
 
 ## What is implemented
 

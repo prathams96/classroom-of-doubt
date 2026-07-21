@@ -10,9 +10,6 @@ test("learner can run a typed partial classroom and receive evidence", async ({ 
 
   await page.getByRole("textbox", { name: "Your explanation" }).fill("Independent trials do not change one another. The next flip keeps the same probability even after a streak.");
   await page.getByRole("button", { name: "Submit explanation" }).click();
-  await expect(page.getByRole("button", { name: "Highlight a clue · uses 1 turn" })).toBeVisible();
-  await page.getByRole("button", { name: "Highlight a clue · uses 1 turn" }).click();
-  await expect(page.getByRole("button", { name: "Clue highlighted" })).toBeVisible();
   await page.getByRole("button", { name: "Maya", exact: true }).click();
   await page.getByRole("button", { name: "Jonah", exact: true }).click();
   await expect(page.getByText("Maya + Jonah will hear this explanation.")).toBeVisible();

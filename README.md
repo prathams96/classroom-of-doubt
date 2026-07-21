@@ -1,6 +1,6 @@
 # Classroom of Doubt
 
-Classroom of Doubt is an Education-track MVP where a Learner teaches three simulated Classmates who hold different hidden Misconceptions about a curated STEM topic. The Learner gets eight Teaching Turns, a private diagnosis notebook, one clue spotlight, and an unseen transfer check that tests whether the repaired reasoning transfers.
+Classroom of Doubt is an Education-track MVP where a Learner teaches three simulated Classmates who hold different hidden Misconceptions about a curated STEM topic. The Learner gets eight Teaching Turns, a private diagnosis notebook, one clue spotlight, and a new-problem check that tests whether the repaired reasoning holds up.
 
 The product is intentionally formative: it does not produce a grade, leaderboard, certification, or claim of academic mastery.
 
@@ -33,7 +33,7 @@ npm run test:e2e    # Playwright browser flows (requires installed browsers)
 3. Select Maya and explain that independent trials do not remember previous outcomes.
 4. Edit the explanation draft if needed, then submit it as a Teaching Turn.
 5. Write one specific diagnosis per Classmate in the private Diagnosis Notebook.
-6. Start the transfer check and inspect the evidence-linked Mastery Report.
+6. Start the final check and inspect the evidence-linked Learning Report.
 
 The application starts in fallback mode only when no live key is configured. The Concept Pack, Evidence Gate controller, session API, and report renderer are real application paths; this is not a prerecorded animation or a hard-coded click-through.
 
@@ -43,18 +43,18 @@ On the landing page, use **Bring your own OpenAI key** before starting a classro
 
 The live path then uses the role-specific GPT-5.6 family routing and reasoning effort:
 
-- `gpt-5.6-luna` at low effort: orchestrator; medium effort: Classmate actor, Exit Ticket performer, and report writer.
+- `gpt-5.6-luna` at low effort: orchestrator; medium effort: Classmate actor, new-problem performer, and report writer.
 - `gpt-5.6-terra` at medium effort: Evidence Gate evaluator and Diagnosis evaluator.
 - `gpt-5.6-sol` at high effort: transfer evaluator, where grading quality matters most.
 
 - Text roles use the Responses API with `gpt-5.6`; see [`lib/ai/contracts.ts`](lib/ai/contracts.ts).
-- The separated role contracts cover orchestration, Evidence Gate evaluation, Classmate acting, diagnosis, Exit Ticket performance, transfer evaluation, and report writing. Live role outputs are validated by the application; the model cannot mutate hidden Belief State directly.
+- The separated role contracts cover orchestration, Evidence Gate evaluation, Classmate acting, diagnosis, new-problem performance, transfer evaluation, and report writing. Live role outputs are validated by the application; the model cannot mutate hidden Belief State directly.
 - The Realtime transcription authorization route provisions `gpt-realtime-whisper` in a transcription-only session: [`app/api/transcription-sessions/route.ts`](app/api/transcription-sessions/route.ts).
 - The browser never receives the standard OpenAI API key. Raw audio is not persisted by this app.
 
 If you prefer server-side configuration, set `OPENAI_API_KEY` in `.env.local`. Leave `OPENAI_MODEL` and `OPENAI_REASONING_EFFORT` blank to use the cost-aware per-role defaults; set them only when you intentionally want global overrides. Role-specific overrides are also supported with variables such as `OPENAI_MODEL_TRANSFER_EVALUATOR=gpt-5.6-sol` and `OPENAI_REASONING_EFFORT_TRANSFER_EVALUATOR=high`.
 
-The browser establishes a WebRTC connection when the server returns a short-lived token. The classroom offers Hold to talk and Auto-stop after silence; the latter uses a local microphone level monitor because `gpt-realtime-whisper` transcription sessions require the client to commit audio manually. Without an API key, the UI requests mic permission and uses a clearly disclosed deterministic demo transcript; typed explanation drafts remain available in both paths.
+The browser establishes a WebRTC connection when the server returns a short-lived token. The classroom offers Hold to talk and Auto-stop after 3.3 seconds of silence; the latter uses a local microphone level monitor because `gpt-realtime-whisper` transcription sessions require the client to commit audio manually. Without an API key, the UI requests mic permission and uses a clearly disclosed deterministic demo transcript; typed explanation drafts remain available in both paths.
 
 Current official references:
 

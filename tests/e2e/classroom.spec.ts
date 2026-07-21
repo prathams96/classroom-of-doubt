@@ -20,9 +20,9 @@ test("learner can run a typed partial classroom and receive evidence", async ({ 
   await page.getByRole("textbox", { name: /Maya 0\// }).fill("Maya thinks previous independent outcomes change the next probability.");
   await page.getByRole("textbox", { name: /Jonah 0\// }).fill("Jonah confuses independent events with mutually exclusive events and thinks they cannot overlap.");
   await page.getByRole("textbox", { name: /Leila 0\// }).fill("Leila treats expected value as a guarantee for a small number of trials.");
-  await page.getByRole("button", { name: "Start transfer check" }).click();
+  await page.getByRole("button", { name: "Start final check" }).click();
   await expect(page.getByRole("heading", { name: "The bell has not rung yet." })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Three evidence trails" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What each Classmate showed" })).toBeVisible();
   await expect(page.getByText("exact Teaching Turn excerpts").first()).toBeVisible();
 });
 

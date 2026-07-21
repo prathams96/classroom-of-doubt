@@ -10,7 +10,7 @@ Canonical terminology: [`CONTEXT.md`](../../CONTEXT.md)
 
 Classroom of Doubt is a review-and-mastery experience for self-directed high-school and university Learners. Instead of receiving explanations from an AI tutor, the Learner teaches three AI Classmates who each hold a different hidden Misconception about a topic the Learner has already studied.
 
-The Learner has eight Teaching Turns to infer each Misconception, adapt their explanation, and repair the Classmates' reasoning. Voice input offers Hold to talk and Auto-stop after silence, with speech transcribed live into an editable explanation draft before it becomes a Teaching Turn. The session concludes with an unseen transfer check that tests whether each Classmate can carry repaired understanding to a new problem. The Learner receives a formative Mastery Report grounded in specific transcript evidence, not an opaque score.
+The Learner has eight Teaching Turns to infer each Misconception, adapt their explanation, and repair the Classmates' reasoning. Voice input offers Hold to talk and Auto-stop after 3.3 seconds of silence, with speech transcribed live into an editable explanation draft before it becomes a Teaching Turn. The session concludes with a new-problem check that tests whether each Classmate can carry repaired understanding to a new situation. The Learner receives a formative Learning Report grounded in specific transcript evidence, not an opaque score.
 
 The product's differentiator is not merely “teach an AI.” It is a misconception-diagnosis game with multiple simulated minds, application-controlled Belief States, selective evidence-based updates, transfer checks, and an auditable explanation of what the Learner successfully changed.
 
@@ -22,7 +22,7 @@ The product's differentiator is not merely “teach an AI.” It is a misconcept
 
 **The fastest way to find what you don't understand? Try teaching it.**
 
-Three Classmates. Three Misconceptions. Eight turns. Can you get everyone through the Exit Ticket?
+Three Classmates. Three Misconceptions. Eight turns. Can you help everyone solve a new problem?
 
 ## 2. Product intent
 
@@ -311,7 +311,7 @@ stateDiagram-v2
 
 - Primary button labels: **Hold to talk** for explicit-stop mode and **Start voice** for Auto-stop after silence.
 - Keyboard shortcut: press and hold Space while focus is not inside a text field; release to stop.
-- Auto-stop ends after about 1.3 seconds of detected silence; Hold to talk ends on release, Submit, or the 90-second safety limit.
+- Auto-stop ends after about 3.3 seconds of detected silence; Hold to talk ends on release, Submit, or the 90-second safety limit.
 - A visible recording timer counts up to 90 seconds.
 - Cancel is always available and requires no confirmation.
 - Stop is automatic at 90 seconds, followed by transcript finalization.

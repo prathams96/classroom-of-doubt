@@ -173,7 +173,7 @@ export const conceptPacks: ConceptPack[] = [
     summary: "Probability is a language for uncertainty—not a promise that a short sequence will behave neatly.",
     estimatedMinutes: 8,
     difficulty: "warm-up",
-    hook: "Can you get three probability minds through the Exit Ticket?",
+    hook: "Can you help three probability minds solve a new problem?",
     reference: [{ id: "prob-ref-1", text: "Independent trials do not change one another's probabilities." }, { id: "prob-ref-2", text: "Mutual exclusivity means events cannot occur together; independence asks whether one changes the other's probability." }, { id: "prob-ref-3", text: "Expected value describes a long-run average, not a guaranteed individual outcome." }],
     objectives: [{ id: "prob-obj-1", text: "Distinguish independent trials from the gambler's fallacy." }, { id: "prob-obj-2", text: "Separate independence from mutual exclusivity." }, { id: "prob-obj-3", text: "Interpret expected value as a long-run average." }],
     misconceptions: probabilityMisconceptions,

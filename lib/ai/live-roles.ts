@@ -84,6 +84,17 @@ function json(value: unknown): string {
   return JSON.stringify(value);
 }
 
+function boundReportText(value: string, maxLength: number): string {
+  const normalized = value.trim().replace(/\s+/g, " ");
+  if (normalized.length <= maxLength) return normalized;
+  const clipped = normalized.slice(0, maxLength - 1).trimEnd();
+  const sentenceEnd = Math.max(clipped.lastIndexOf("."), clipped.lastIndexOf("!"), clipped.lastIndexOf("?"));
+  if (sentenceEnd >= Math.floor(maxLength * 0.6)) return clipped.slice(0, sentenceEnd + 1).trim();
+  const wordEnd = clipped.lastIndexOf(" ");
+  const safeEnd = wordEnd >= Math.floor(maxLength * 0.6) ? wordEnd : clipped.length;
+  return `${clipped.slice(0, safeEnd).trim()}…`;
+}
+
 function classmateProfile(pack: ConceptPack, classmateId: string) {
   return pack.classmateProfiles.find((profile) => profile.id === classmateId);
 }
@@ -153,6 +164,6 @@ export async function runLiveExitEvaluation(input: { pack: ConceptPack; classmat
 }
 
 export async function runLiveReportWriter(report: MasteryReport, apiKey: string): Promise<MasteryReport["narrative"]> {
-  const output = await callGPT5Structured<ReportWriterOutput>({ role: "report_writer", apiKey, schemaName: "mastery_report_narrative", schema: reportSchema, prompt: `Organize this already server-validated evidence into a concise learner-facing summary. Do not invent quotes, transitions, outcomes, or claims.\n\nValidated report: ${json(report)}` });
-  return { headline: output.headline.trim().slice(0, 160) || "Your evidence trail", summary: output.summary.trim().slice(0, 500) || "The report is grounded in the evidence recorded during teaching.", nextStep: output.nextStep.trim().slice(0, 300) || "Revisit the next review suggestion." };
+  const output = await callGPT5Structured<ReportWriterOutput>({ role: "report_writer", apiKey, schemaName: "mastery_report_narrative", schema: reportSchema, prompt: `Organize this already server-validated evidence into clear, learner-facing feedback. Return only the requested JSON fields and follow these limits exactly: headline is one complete sentence of no more than 90 characters; summary is two complete sentences of no more than 420 characters; nextStep is one concrete action of no more than 220 characters. Do not end mid-word or mid-sentence. Use plain language for a high-school learner. Do not mention model names, GPT, internal roles, hidden state, or grading jargon. Do not invent quotes, transitions, outcomes, or claims.\n\nValidated report: ${json(report)}` });
+  return { headline: boundReportText(output.headline, 90) || "Your evidence trail", summary: boundReportText(output.summary, 420) || "This feedback is grounded in what happened during teaching.", nextStep: boundReportText(output.nextStep, 220) || "Revisit the next review suggestion." };
 }

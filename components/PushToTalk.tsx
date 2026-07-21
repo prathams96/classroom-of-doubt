@@ -13,7 +13,7 @@ type PushToTalkProps = {
 };
 
 const DEMO_TRANSCRIPT = "Independent trials do not remember previous outcomes, so the next flip keeps the same probability even after a streak.";
-const AUTO_SILENCE_MS = 1300;
+const AUTO_SILENCE_MS = 3300;
 const MAX_RECORDING_MS = 90_000;
 
 export function PushToTalk({ onDraft, disabled = false, mode, resetSignal = 0, onActiveChange }: PushToTalkProps) {

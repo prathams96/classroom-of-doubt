@@ -16,7 +16,7 @@ Build Week requires the project description and demo to show where Codex acceler
 
 ## GPT-5.6 proof
 
-The code keeps the `gpt-5.6` alias as the explicit flagship proof string and routes live role contracts by workload in [`lib/ai/contracts.ts`](../lib/ai/contracts.ts): Luna for high-volume dialogue/orchestration/report work, Terra for evaluation, and Sol for transfer grading. The server-side `callGPT5Structured()` adapter uses the OpenAI Responses API and structured JSON output. The role contract keeps authority separated:
+The code keeps the `gpt-5.6` alias as the explicit flagship proof string and routes live role contracts by workload in [`lib/ai/contracts.ts`](../lib/ai/contracts.ts): Luna for high-volume dialogue/orchestration/report work, Terra for evaluation, and Sol for transfer grading. Reasoning effort is also role-specific: low for orchestration, medium for dialogue and evaluation, and high for transfer grading. The server-side `callGPT5Structured()` adapter uses the OpenAI Responses API and structured JSON output. The role contract keeps authority separated:
 
 - Orchestrator selects responders only.
 - Evidence Evaluator proposes gate evidence only.

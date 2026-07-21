@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { GPT_MODEL, REALTIME_TRANSCRIPTION_MODEL, ROLE_CONTRACTS, ROLE_MODELS, buildRoleInstructions, callGPT5Structured, modelForRole } from "../lib/ai/contracts";
+import { GPT_MODEL, REALTIME_TRANSCRIPTION_MODEL, ROLE_CONTRACTS, ROLE_EFFORTS, ROLE_MODELS, buildRoleInstructions, callGPT5Structured, modelForRole, reasoningEffortForRole } from "../lib/ai/contracts";
 
 describe("OpenAI role contracts", () => {
   it("pins GPT-5.6 and the realtime transcription model explicitly", () => {
@@ -20,6 +20,25 @@ describe("OpenAI role contracts", () => {
     expect(modelForRole("report_writer")).toBe("gpt-5.6-luna");
   });
 
+  it("balances reasoning effort by role", () => {
+    expect(ROLE_EFFORTS.orchestrator).toBe("low");
+    expect(ROLE_EFFORTS.classmate_actor).toBe("medium");
+    expect(ROLE_EFFORTS.evidence_evaluator).toBe("medium");
+    expect(ROLE_EFFORTS.transfer_evaluator).toBe("high");
+    expect(reasoningEffortForRole("report_writer")).toBe("medium");
+  });
+
+  it("accepts valid per-role effort overrides and ignores invalid values", () => {
+    const variable = "OPENAI_REASONING_EFFORT_TRANSFER_EVALUATOR";
+    const previous = process.env[variable];
+    process.env[variable] = "xhigh";
+    expect(reasoningEffortForRole("transfer_evaluator")).toBe("xhigh");
+    process.env[variable] = "not-an-effort";
+    expect(reasoningEffortForRole("transfer_evaluator")).toBe("high");
+    if (previous === undefined) delete process.env[variable];
+    else process.env[variable] = previous;
+  });
+
   it("sends the selected role model and tester key to the Responses API", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ output_text: "{\"ok\":true}" }), { status: 200 }));
     const output = await callGPT5Structured<{ ok: boolean }>({ role: "orchestrator", apiKey: "sk-local-test-key", prompt: "test", schemaName: "test_schema", schema: { type: "object" } });
@@ -27,7 +46,9 @@ describe("OpenAI role contracts", () => {
     expect(output.ok).toBe(true);
     const request = fetchMock.mock.calls[0][1];
     expect((request?.headers as Record<string, string>).Authorization).toBe("Bearer sk-local-test-key");
-    expect(JSON.parse(String(request?.body)).model).toBe("gpt-5.6-luna");
+    const body = JSON.parse(String(request?.body)) as { model: string; reasoning: { effort: string } };
+    expect(body.model).toBe("gpt-5.6-luna");
+    expect(body.reasoning.effort).toBe("low");
     fetchMock.mockRestore();
   });
 });

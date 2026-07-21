@@ -41,18 +41,18 @@ The application starts in fallback mode only when no live key is configured. The
 
 On the landing page, use **Bring your own OpenAI key** before starting a classroom. The app validates the key, stores it only in the local Node.js process for four hours, and sets an HttpOnly session cookie. The raw key is not written to browser storage, logs, or the repository. Use this key-entry flow for local testing only; do not enter a key on a public deployment you do not control.
 
-The live path then uses the role-specific GPT-5.6 family routing:
+The live path then uses the role-specific GPT-5.6 family routing and reasoning effort:
 
-- `gpt-5.6-luna`: orchestrator, Classmate actor, Exit Ticket performer, and report writer.
-- `gpt-5.6-terra`: Evidence Gate evaluator and Diagnosis evaluator.
-- `gpt-5.6-sol`: transfer evaluator, where grading quality matters most.
+- `gpt-5.6-luna` at low effort: orchestrator; medium effort: Classmate actor, Exit Ticket performer, and report writer.
+- `gpt-5.6-terra` at medium effort: Evidence Gate evaluator and Diagnosis evaluator.
+- `gpt-5.6-sol` at high effort: transfer evaluator, where grading quality matters most.
 
 - Text roles use the Responses API with `gpt-5.6`; see [`lib/ai/contracts.ts`](lib/ai/contracts.ts).
 - The separated role contracts cover orchestration, Evidence Gate evaluation, Classmate acting, diagnosis, Exit Ticket performance, transfer evaluation, and report writing. Live role outputs are validated by the application; the model cannot mutate hidden Belief State directly.
 - The Realtime transcription authorization route provisions `gpt-realtime-whisper` in a transcription-only session: [`app/api/transcription-sessions/route.ts`](app/api/transcription-sessions/route.ts).
 - The browser never receives the standard OpenAI API key. Raw audio is not persisted by this app.
 
-If you prefer server-side configuration, set `OPENAI_API_KEY` in `.env.local`. Leave `OPENAI_MODEL` blank to use the cost-aware per-role defaults; set it only when you intentionally want one global model override. Role-specific overrides are also supported with variables such as `OPENAI_MODEL_TRANSFER_EVALUATOR=gpt-5.6-sol`.
+If you prefer server-side configuration, set `OPENAI_API_KEY` in `.env.local`. Leave `OPENAI_MODEL` and `OPENAI_REASONING_EFFORT` blank to use the cost-aware per-role defaults; set them only when you intentionally want global overrides. Role-specific overrides are also supported with variables such as `OPENAI_MODEL_TRANSFER_EVALUATOR=gpt-5.6-sol` and `OPENAI_REASONING_EFFORT_TRANSFER_EVALUATOR=high`.
 
 The browser establishes a WebRTC connection when the server returns a short-lived token. Without an API key, the UI requests mic permission and uses a clearly disclosed deterministic demo transcript; typed Draft Explanations remain available in both paths.
 

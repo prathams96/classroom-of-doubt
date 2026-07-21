@@ -2,6 +2,7 @@ export const GPT_MODEL = process.env.OPENAI_MODEL ?? "gpt-5.6";
 export const REALTIME_TRANSCRIPTION_MODEL = "gpt-realtime-whisper";
 
 export type GPT5Role = "orchestrator" | "evidence_evaluator" | "classmate_actor" | "diagnosis_evaluator" | "exit_ticket_performer" | "transfer_evaluator" | "report_writer";
+export type ReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh" | "max";
 
 export const ROLE_MODELS: Record<GPT5Role, string> = {
   orchestrator: "gpt-5.6-luna",
@@ -11,6 +12,16 @@ export const ROLE_MODELS: Record<GPT5Role, string> = {
   exit_ticket_performer: "gpt-5.6-luna",
   transfer_evaluator: "gpt-5.6-sol",
   report_writer: "gpt-5.6-luna",
+};
+
+export const ROLE_EFFORTS: Record<GPT5Role, ReasoningEffort> = {
+  orchestrator: "low",
+  evidence_evaluator: "medium",
+  classmate_actor: "medium",
+  diagnosis_evaluator: "medium",
+  exit_ticket_performer: "medium",
+  transfer_evaluator: "high",
+  report_writer: "medium",
 };
 
 export const ROLE_CONTRACTS: Record<GPT5Role, { purpose: string; authority: string }> = {
@@ -33,6 +44,12 @@ export function modelForRole(role: GPT5Role): string {
   return roleOverride ?? process.env.OPENAI_MODEL ?? ROLE_MODELS[role];
 }
 
+export function reasoningEffortForRole(role: GPT5Role): ReasoningEffort {
+  const candidate = process.env[`OPENAI_REASONING_EFFORT_${role.toUpperCase()}`] ?? process.env.OPENAI_REASONING_EFFORT;
+  const validEfforts: ReasoningEffort[] = ["none", "low", "medium", "high", "xhigh", "max"];
+  return candidate && validEfforts.includes(candidate as ReasoningEffort) ? candidate as ReasoningEffort : ROLE_EFFORTS[role];
+}
+
 export async function callGPT5Structured<T>(input: { role: GPT5Role; prompt: string; schemaName: string; schema: Record<string, unknown>; apiKey?: string }): Promise<T> {
   const apiKey = input.apiKey ?? process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error("An OpenAI API key is required for live role execution.");
@@ -42,7 +59,7 @@ export async function callGPT5Structured<T>(input: { role: GPT5Role; prompt: str
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       model,
-      reasoning: { effort: "low" },
+      reasoning: { effort: reasoningEffortForRole(input.role) },
       instructions: buildRoleInstructions(input.role),
       input: input.prompt,
       text: { format: { type: "json_schema", name: input.schemaName, strict: true, schema: input.schema } },

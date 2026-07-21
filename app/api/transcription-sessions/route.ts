@@ -1,15 +1,17 @@
 import { NextResponse } from "next/server";
+import { getOpenAIKey } from "@/lib/server/openai-key-store";
 
 const TRANSCRIPTION_MODEL = "gpt-realtime-whisper";
 
-export async function POST() {
-  if (!process.env.OPENAI_API_KEY) {
+export async function POST(request: Request) {
+  const apiKey = getOpenAIKey(request);
+  if (!apiKey) {
     return NextResponse.json({ demo: true, model: TRANSCRIPTION_MODEL, message: "Demo transcription is active. Add OPENAI_API_KEY to use live WebRTC transcription." });
   }
 
   const response = await fetch("https://api.openai.com/v1/realtime/client_secrets", {
     method: "POST",
-    headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       session: {
         type: "transcription",

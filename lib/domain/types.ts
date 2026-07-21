@@ -92,6 +92,38 @@ export type EvidenceMatch = {
   turnId: string;
 };
 
+export type LiveEvidenceProposal = {
+  gateId: string;
+  verdict: GateVerdict;
+  confidence: number;
+  excerpt: string;
+  rationale: string;
+};
+
+export type LiveResponseOverride = {
+  message: string;
+  tone: "neutral" | "hopeful" | "caution";
+};
+
+export type LiveDiagnosisOverride = {
+  result: DiagnosisResult;
+  rationale: string;
+};
+
+export type LiveExitOverride = {
+  answer: string;
+  reasoning: string;
+  result: ExitResult;
+  criteria: Array<{ criterion: string; satisfied: boolean }>;
+  confidence: number;
+};
+
+export type ReportNarrative = {
+  headline: string;
+  summary: string;
+  nextStep: string;
+};
+
 export type BeliefTransition = {
   id: string;
   classmateId: string;
@@ -157,6 +189,7 @@ export type MasteryReport = {
   }>;
   adaptation: Array<{ title: string; detail: string; turnIds: string[] }>;
   regressions: Array<{ detail: string; turnId: string }>;
+  narrative?: ReportNarrative;
 };
 
 export type Session = {

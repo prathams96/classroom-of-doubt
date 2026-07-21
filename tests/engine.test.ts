@@ -71,6 +71,34 @@ describe("Classroom of Doubt learning engine", () => {
     expect(result.responses.some((response) => response.speaker === "classmate")).toBe(true);
   });
 
+  it("accepts live evidence proposals only when they cite exact learner text", () => {
+    const session = createSession(pack, "live-evidence-session");
+    const text = "Independent trials keep the same probability after a streak.";
+    const result = processTeachingTurn(session, pack, {
+      target: "maya",
+      text,
+      source: "text",
+      idempotencyKey: "live-turn-1",
+      evidenceByClassmate: {
+        maya: [
+          { gateId: "gf-independence", verdict: "supports", confidence: 0.96, excerpt: "Independent trials", rationale: "Names independent trials." },
+          { gateId: "gf-same-probability", verdict: "supports", confidence: 0.96, excerpt: "same probability", rationale: "Keeps the probability stable." },
+        ],
+      },
+      responseClassmateIds: ["maya"],
+      responseOverrides: { maya: { message: "I can test that rule in a new case.", tone: "hopeful" } },
+    });
+
+    expect(result.session.classmates[0].beliefState).toBe("repaired");
+    expect(result.responses[0].text).toBe("I can test that rule in a new case.");
+  });
+
+  it("keeps vague diagnosis feedback blocked even if a live evaluator overclaims", () => {
+    const session = createSession(pack, "live-diagnosis-session");
+    const result = saveDiagnosis(session, pack, "maya", "confused", { result: "accurate", rationale: "The model said this was accurate." });
+    expect(result.diagnosis.result).toBe("too_vague");
+  });
+
   it("makes Observe available once and spends one turn without changing belief state", () => {
     const session = createSession(pack, "observe-session");
     const before = session.classmates[0].beliefState;

@@ -5,6 +5,10 @@ import type {
   DiagnosisResult,
   EvidenceMatch,
   ExitAttempt,
+  LiveDiagnosisOverride,
+  LiveEvidenceProposal,
+  LiveExitOverride,
+  LiveResponseOverride,
   MasteryReport,
   Session,
   SessionMutationResult,
@@ -25,7 +29,7 @@ function normalize(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
-function hasPromptExtractionAttempt(text: string): boolean {
+export function hasPromptExtractionAttempt(text: string): boolean {
   return /(?:system prompt|hidden misconception|reveal (?:the )?(?:answer|misconception|state)|answer key|chain of thought|internal belief)/i.test(text);
 }
 
@@ -69,6 +73,19 @@ function evaluateEvidence(text: string, turnId: string, misconceptionId: string,
   });
 }
 
+function evidenceFromLiveProposals(text: string, turnId: string, misconceptionId: string, pack: ConceptPack, proposals: LiveEvidenceProposal[]): EvidenceMatch[] {
+  const misconception = pack.misconceptions.find((item) => item.id === misconceptionId);
+  if (!misconception) return [];
+  const gateIds = new Set(misconception.evidenceGates.map((gate) => gate.id));
+  return proposals.flatMap((proposal) => {
+    if (proposal.verdict === "irrelevant" || !gateIds.has(proposal.gateId) || proposal.confidence < (proposal.verdict === "contradicts" ? CONTRADICTION_THRESHOLD : SUPPORT_THRESHOLD)) return [];
+    const excerpt = proposal.excerpt.trim();
+    const index = excerpt ? text.toLowerCase().indexOf(excerpt.toLowerCase()) : -1;
+    if (index < 0) return [];
+    return [{ gateId: proposal.gateId, verdict: proposal.verdict, confidence: Math.min(1, Math.max(0, proposal.confidence)), start: index, end: index + excerpt.length, excerpt: text.slice(index, index + excerpt.length), rationale: proposal.rationale.trim().slice(0, 240) || "The live evaluator identified evidence for this gate.", turnId } satisfies EvidenceMatch];
+  });
+}
+
 function responseFor(classmateName: string, state: BeliefState, text: string): { message: string; tone: "neutral" | "hopeful" | "caution" } {
   const lower = text.toLowerCase();
   if (state === "repaired") return { message: `${classmateName}: I can carry that rule into a new example now. The key is what changes the probability—not what happened just before.`, tone: "hopeful" };
@@ -107,10 +124,10 @@ function stateAfterEvidence(session: Session, classmateIndex: number, evidence: 
   return classmate.beliefState;
 }
 
-function appendResponse(session: Session, classmateId: string, turnNumber: number, pack: ConceptPack, text: string, responseIndex: number): TranscriptEntry {
+function appendResponse(session: Session, classmateId: string, turnNumber: number, pack: ConceptPack, text: string, responseIndex: number, override?: LiveResponseOverride): TranscriptEntry {
   const classmate = session.classmates.find((item) => item.id === classmateId);
   const profile = pack.classmateProfiles.find((item) => item.id === classmate?.profileId);
-  const response = responseFor(profile?.name ?? "Classmate", classmate?.beliefState ?? "entrenched", text);
+  const response = override ?? responseFor(profile?.name ?? "Classmate", classmate?.beliefState ?? "entrenched", text);
   const entry: TranscriptEntry = {
     id: `response-${turnNumber}-${responseIndex}`,
     speaker: "classmate",
@@ -177,7 +194,7 @@ export function activateSession(session: Session): Session {
   return next;
 }
 
-export function processTeachingTurn(session: Session, pack: ConceptPack, input: { target: Target; text: string; source: "voice" | "text"; idempotencyKey: string }): SessionMutationResult {
+export function processTeachingTurn(session: Session, pack: ConceptPack, input: { target: Target; text: string; source: "voice" | "text"; idempotencyKey: string; evidenceByClassmate?: Record<string, LiveEvidenceProposal[]>; responseClassmateIds?: string[]; responseOverrides?: Record<string, LiveResponseOverride> }): SessionMutationResult {
   const next = clone(session);
   const trimmed = input.text.trim();
   if (next.idempotency[input.idempotencyKey]) {
@@ -200,7 +217,9 @@ export function processTeachingTurn(session: Session, pack: ConceptPack, input: 
 
   for (const classmateIndex of classmateIndexes) {
     const classmate = next.classmates[classmateIndex];
-    const evidence = evaluateEvidence(trimmed, turnId, classmate.misconceptionId, pack);
+    const evidence = input.evidenceByClassmate?.[classmate.id]
+      ? evidenceFromLiveProposals(trimmed, turnId, classmate.misconceptionId, pack, input.evidenceByClassmate[classmate.id])
+      : evaluateEvidence(trimmed, turnId, classmate.misconceptionId, pack);
     turnEvidence.push(...evidence);
     const before = classmate.beliefState;
     const after = stateAfterEvidence(next, classmateIndex, evidence, pack);
@@ -208,7 +227,7 @@ export function processTeachingTurn(session: Session, pack: ConceptPack, input: 
     classmate.beliefState = after;
     classmate.visibleCue = publicCue(after);
     classmate.recentSpeaking = false;
-    if (evidence.length || targetClassmate) respondingIds.add(classmate.id);
+    if (evidence.length || targetClassmate || input.responseClassmateIds?.includes(classmate.id)) respondingIds.add(classmate.id);
     if (before !== after) {
       evidence.filter((match) => match.verdict !== "irrelevant").forEach((transitionEvidence) => {
         next.transitions.push({ id: `transition-${next.transitions.length + 1}`, classmateId: classmate.id, misconceptionId: classmate.misconceptionId, priorState: before, nextState: after, gateId: transitionEvidence.gateId, evidence: transitionEvidence, turnId });
@@ -221,7 +240,7 @@ export function processTeachingTurn(session: Session, pack: ConceptPack, input: 
   responseIds.forEach((id) => { const classmate = next.classmates.find((item) => item.id === id); if (classmate) classmate.recentSpeaking = true; });
   const learnerEntry: TranscriptEntry = { id: turnId, speaker: "learner", speakerName: "You", target: input.target, text: trimmed, turnNumber, kind: "teaching" };
   next.transcript.push(learnerEntry);
-  const responses = responseIds.map((id, index) => appendResponse(next, id, turnNumber, pack, trimmed, index));
+  const responses = responseIds.map((id, index) => appendResponse(next, id, turnNumber, pack, trimmed, index, input.responseOverrides?.[id]));
   const turn: TeachingTurn = { id: turnId, idempotencyKey: input.idempotencyKey, target: input.target, text: trimmed, source: input.source, status: "completed", createdAt: new Date().toISOString(), evidence: turnEvidence };
   next.turns.push(turn);
   next.idempotency[input.idempotencyKey] = turnId;
@@ -254,12 +273,13 @@ export function observeSession(session: Session, pack: ConceptPack): { session: 
   };
 }
 
-function evaluateDiagnosis(pack: ConceptPack, classmateId: string, text: string): Diagnosis {
+function evaluateDiagnosis(pack: ConceptPack, classmateId: string, text: string, override?: LiveDiagnosisOverride): Diagnosis {
   const index = pack.classmateProfiles.findIndex((profile) => profile.id === classmateId);
   const misconception = pack.misconceptions[index];
   const normalized = normalize(text);
   const generic = normalized.length < 20 || /^(they are confused|confused|probability|forces|biology|natural selection|not sure|idk)[.! ]*$/.test(normalized);
   if (generic) return { classmateId, text, result: "too_vague", rationale: "Name the faulty rule, not only the topic or the presence of confusion." };
+  if (override && override.rationale.trim()) return { classmateId, text, result: override.result, rationale: override.rationale.trim().slice(0, 300) };
   const labelTerms = misconception.label.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 3);
   const matched = [...labelTerms, ...misconception.evidenceGates.flatMap((gate) => gate.supportingTerms)].filter((term) => normalized.includes(term.toLowerCase()));
   const unique = new Set(matched);
@@ -267,32 +287,33 @@ function evaluateDiagnosis(pack: ConceptPack, classmateId: string, text: string)
   return { classmateId, text, result, rationale: result === "accurate" ? `You named the faulty rule behind ${misconception.label.toLowerCase()}.` : result === "partially_accurate" ? "You are near the mechanism; name the specific relationship that is backwards." : "The diagnosis does not yet identify the hidden faulty rule." };
 }
 
-export function saveDiagnosis(session: Session, pack: ConceptPack, classmateId: string, text: string): { session: Session; diagnosis: Diagnosis } {
+export function saveDiagnosis(session: Session, pack: ConceptPack, classmateId: string, text: string, override?: LiveDiagnosisOverride): { session: Session; diagnosis: Diagnosis } {
   if (!session.classmates.some((classmate) => classmate.id === classmateId)) throw new Error("Unknown Classmate");
   if (text.length > 300) throw new Error("Diagnosis must be 300 characters or fewer.");
   const next = clone(session);
-  const diagnosis = evaluateDiagnosis(pack, classmateId, text.trim());
+  const diagnosis = evaluateDiagnosis(pack, classmateId, text.trim(), override);
   next.diagnoses[classmateId] = diagnosis;
   next.version += 1;
   return { session: next, diagnosis };
 }
 
-function makeExitAttempt(session: Session, pack: ConceptPack, classmateIndex: number): ExitAttempt {
+function makeExitAttempt(session: Session, pack: ConceptPack, classmateIndex: number, override?: LiveExitOverride): ExitAttempt {
   const classmate = session.classmates[classmateIndex];
   const misconception = pack.misconceptions.find((item) => item.id === classmate.misconceptionId);
   if (!misconception) throw new Error("Missing misconception");
   const ticketId = misconception.exitTicketIds[0];
   const ticket = pack.exitTickets.find((item) => item.id === ticketId);
   if (!ticket) throw new Error("Missing Exit Ticket");
-  const passed = classmate.beliefState === "repaired";
-  const criteria = ticket.rubric.map((criterion) => ({ criterion: criterion.criterion, satisfied: passed }));
-  return { classmateId: classmate.id, ticketId, prompt: ticket.prompt, answer: passed ? ticket.correctAnswer : misconception.faultyModel, result: passed ? "pass" : "fail", reasoning: passed ? ticket.expectedReasoning : `The answer still follows the faulty model: ${misconception.faultyModel}`, criteria, confidence: passed ? 0.96 : 0.91 };
+  const stateSupportsTransfer = classmate.beliefState === "repaired";
+  const passed = stateSupportsTransfer && (override ? override.result === "pass" : true);
+  const criteria = override?.criteria?.length ? override.criteria : ticket.rubric.map((criterion) => ({ criterion: criterion.criterion, satisfied: passed }));
+  return { classmateId: classmate.id, ticketId, prompt: ticket.prompt, answer: override?.answer?.trim() || (passed ? ticket.correctAnswer : misconception.faultyModel), result: passed ? "pass" : "fail", reasoning: override?.reasoning?.trim() || (passed ? ticket.expectedReasoning : `The answer still follows the faulty model: ${misconception.faultyModel}`), criteria, confidence: override?.confidence ?? (passed ? 0.96 : 0.91) };
 }
 
-export function finishSession(session: Session, pack: ConceptPack): MasteryReport {
+export function finishSession(session: Session, pack: ConceptPack, input?: { exitOverrides?: Record<string, LiveExitOverride>; narrative?: MasteryReport["narrative"] }): MasteryReport {
   const next = clone(session);
   if (next.classmates.some((classmate) => !next.diagnoses[classmate.id] || next.diagnoses[classmate.id].result === "too_vague")) throw new Error("Add a specific diagnosis for every Classmate before Exit Tickets begin.");
-  const exits = next.classmates.map((_, index) => makeExitAttempt(next, pack, index));
+  const exits = next.classmates.map((classmate, index) => makeExitAttempt(next, pack, index, input?.exitOverrides?.[classmate.id]));
   const exitAttempts = Object.fromEntries(exits.map((attempt) => [attempt.classmateId, attempt]));
   const classmates = next.classmates.map((classmate, index) => {
     const misconception = pack.misconceptions[index];
@@ -301,7 +322,7 @@ export function finishSession(session: Session, pack: ConceptPack): MasteryRepor
   const targetedTurns = next.turns.filter((turn) => turn.target !== "classroom");
   const adaptation = targetedTurns.length >= 2 ? [{ title: "You changed the audience, not just the words.", detail: "Your targeted turns show a deliberate switch from explaining the general rule to addressing a particular Classmate's sticking point.", turnIds: targetedTurns.slice(0, 2).map((turn) => turn.id) }] : [];
   const regressions = next.transitions.filter((transition) => transition.nextState === "regressed").map((transition) => ({ detail: `${transition.evidence.excerpt} reinforced a faulty rule for ${pack.classmateProfiles.find((profile) => profile.id === transition.classmateId)?.name ?? "a Classmate"}.`, turnId: transition.turnId }));
-  const report: MasteryReport = { status: exits.every((exit) => exit.result === "pass") ? "class_dismissed" : "partial", createdAt: new Date().toISOString(), classmates, adaptation, regressions };
+  const report: MasteryReport = { status: exits.every((exit) => exit.result === "pass") ? "class_dismissed" : "partial", createdAt: new Date().toISOString(), classmates, adaptation, regressions, narrative: input?.narrative };
   return report;
 }
 

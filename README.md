@@ -35,16 +35,24 @@ npm run test:e2e    # Playwright browser flows (requires installed browsers)
 5. Write one specific diagnosis per Classmate in the private Diagnosis Notebook.
 6. Start Exit Tickets and inspect the evidence-linked Mastery Report.
 
-The default flow is deterministic and server-owned: the Concept Pack, Evidence Gate controller, session API, and report renderer are real application paths. It is not a prerecorded animation or a hard-coded click-through. When `OPENAI_API_KEY` is absent, the app uses the deterministic evaluator/actor fallback so a judge can run it reliably.
+The application starts in fallback mode only when no live key is configured. The Concept Pack, Evidence Gate controller, session API, and report renderer are real application paths; this is not a prerecorded animation or a hard-coded click-through.
 
-## Optional live OpenAI paths
+## Test the live OpenAI path locally
 
-Set `OPENAI_API_KEY` in `.env.local` to enable the server-side AI adapters.
+On the landing page, use **Bring your own OpenAI key** before starting a classroom. The app validates the key, stores it only in the local Node.js process for four hours, and sets an HttpOnly session cookie. The raw key is not written to browser storage, logs, or the repository. Use this key-entry flow for local testing only; do not enter a key on a public deployment you do not control.
+
+The live path then uses the role-specific GPT-5.6 family routing:
+
+- `gpt-5.6-luna`: orchestrator, Classmate actor, Exit Ticket performer, and report writer.
+- `gpt-5.6-terra`: Evidence Gate evaluator and Diagnosis evaluator.
+- `gpt-5.6-sol`: transfer evaluator, where grading quality matters most.
 
 - Text roles use the Responses API with `gpt-5.6`; see [`lib/ai/contracts.ts`](lib/ai/contracts.ts).
-- The separated role contracts cover orchestration, Evidence Gate evaluation, Classmate acting, diagnosis, Exit Ticket performance, transfer evaluation, and report writing.
+- The separated role contracts cover orchestration, Evidence Gate evaluation, Classmate acting, diagnosis, Exit Ticket performance, transfer evaluation, and report writing. Live role outputs are validated by the application; the model cannot mutate hidden Belief State directly.
 - The Realtime transcription authorization route provisions `gpt-realtime-whisper` in a transcription-only session: [`app/api/transcription-sessions/route.ts`](app/api/transcription-sessions/route.ts).
 - The browser never receives the standard OpenAI API key. Raw audio is not persisted by this app.
+
+If you prefer server-side configuration, set `OPENAI_API_KEY` in `.env.local`. Leave `OPENAI_MODEL` blank to use the cost-aware per-role defaults; set it only when you intentionally want one global model override. Role-specific overrides are also supported with variables such as `OPENAI_MODEL_TRANSFER_EVALUATOR=gpt-5.6-sol`.
 
 The browser establishes a WebRTC connection when the server returns a short-lived token. Without an API key, the UI requests mic permission and uses a clearly disclosed deterministic demo transcript; typed Draft Explanations remain available in both paths.
 
@@ -73,7 +81,7 @@ Next.js route handlers + in-memory TTL-shaped session adapter
 Evidence-linked Mastery Report
 ```
 
-The local session adapter is intentionally in-memory for the hackathon MVP. Production should replace it with a TTL-capable store while keeping the domain engine seam unchanged.
+The local session adapter and local OpenAI-key adapter are intentionally in-memory for the hackathon MVP. Production should replace them with authenticated ownership, a TTL-capable store, and a managed secret flow while keeping the domain engine seam unchanged.
 
 Durable design decisions are recorded in [`docs/adr`](docs/adr): application-controlled Belief States, separated GPT-5.6 roles, and Push-to-Talk as the primary input.
 

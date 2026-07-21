@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
-import { processTeachingTurn } from "@/lib/domain/engine";
+import { runLiveTeachingRoles } from "@/lib/ai/live-roles";
+import { hasPromptExtractionAttempt, processTeachingTurn } from "@/lib/domain/engine";
+import { getOpenAIKey } from "@/lib/server/openai-key-store";
 import { getStoredSession, saveStoredSession, sessionPublicView } from "@/lib/server/session-store";
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -10,10 +12,14 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const body = await request.json() as { target?: string; text?: string; source?: "voice" | "text"; idempotencyKey?: string; version?: number };
     if (typeof body.version === "number" && body.version !== found.session.version) return NextResponse.json({ code: "conflict", message: "This classroom changed. Refresh to use the latest state." }, { status: 409 });
     if (!body.target || !body.text || !body.idempotencyKey) return NextResponse.json({ code: "invalid_turn", message: "Choose a target and add an explanation before sending." }, { status: 400 });
-    const result = processTeachingTurn(found.session, found.pack, { target: body.target, text: body.text, source: body.source ?? "text", idempotencyKey: body.idempotencyKey });
+    const apiKey = getOpenAIKey(request);
+    const liveContext = apiKey && !found.session.idempotency[body.idempotencyKey] && !hasPromptExtractionAttempt(body.text)
+      ? await runLiveTeachingRoles({ pack: found.pack, session: found.session, target: body.target, text: body.text, apiKey })
+      : undefined;
+    const result = processTeachingTurn(found.session, found.pack, { target: body.target, text: body.text, source: body.source ?? "text", idempotencyKey: body.idempotencyKey, ...liveContext });
     if (!result.blocked) saveStoredSession(result.session);
-    return NextResponse.json({ session: sessionPublicView(result.session, found.pack), responses: result.responses, blocked: result.blocked, message: result.message });
+    return NextResponse.json({ session: sessionPublicView(result.session, found.pack), responses: result.responses, blocked: result.blocked, message: result.message, live: Boolean(apiKey) });
   } catch (error) {
-    return NextResponse.json({ code: "turn_failed", message: error instanceof Error ? error.message : "We could not process that Teaching Turn." }, { status: 400 });
+    return NextResponse.json({ code: "turn_failed", message: error instanceof Error ? error.message : "We could not process that Teaching Turn." }, { status: getOpenAIKey(request) ? 502 : 400 });
   }
 }

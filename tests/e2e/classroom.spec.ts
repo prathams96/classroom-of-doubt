@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("learner can run a typed partial classroom and receive evidence", async ({ page }) => {
   await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Bring your own OpenAI key" })).toBeVisible();
   await page.getByRole("button", { name: "Enter the classroom" }).click();
   await expect(page.getByRole("heading", { name: "Introductory probability" })).toBeVisible();
   await page.getByRole("button", { name: "Begin teaching" }).click();

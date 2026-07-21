@@ -16,7 +16,7 @@ Build Week requires the project description and demo to show where Codex acceler
 
 ## GPT-5.6 proof
 
-The code explicitly pins the text-role model to `gpt-5.6` in [`lib/ai/contracts.ts`](../lib/ai/contracts.ts). The optional server-side `callGPT5Structured()` adapter uses the OpenAI Responses API and structured JSON output. The role contract keeps authority separated:
+The code keeps the `gpt-5.6` alias as the explicit flagship proof string and routes live role contracts by workload in [`lib/ai/contracts.ts`](../lib/ai/contracts.ts): Luna for high-volume dialogue/orchestration/report work, Terra for evaluation, and Sol for transfer grading. The server-side `callGPT5Structured()` adapter uses the OpenAI Responses API and structured JSON output. The role contract keeps authority separated:
 
 - Orchestrator selects responders only.
 - Evidence Evaluator proposes gate evidence only.
@@ -28,9 +28,11 @@ The code explicitly pins the text-role model to `gpt-5.6` in [`lib/ai/contracts.
 
 The live voice model is pinned to `gpt-realtime-whisper` in [`app/api/transcription-sessions/route.ts`](../app/api/transcription-sessions/route.ts), with transcription-only session configuration, English hint, medium delay, and manual-commit-compatible settings.
 
+For local live testing, [`components/OpenAIKeyPanel.tsx`](../components/OpenAIKeyPanel.tsx) lets a tester enter their own API key at startup. [`app/api/openai-session/route.ts`](../app/api/openai-session/route.ts) validates the key and keeps it in the local server process behind an HttpOnly cookie; it is not persisted in browser storage or the repository.
+
 ## Deterministic demo disclosure
 
-The judge-facing path works without an API key so the core learning loop is reproducible. That fallback is not a fake video: it uses the same session API, Concept Pack, Evidence Gate state engine, UI, and report renderer. Internal demo fallback behavior should be disclosed in the submission video and logs. Live deployment uses the OpenAI adapters when configured.
+The fallback path remains available without an API key so the core learning loop is reproducible. It is not a fake video: it uses the same session API, Concept Pack, Evidence Gate state engine, UI, and report renderer. For the competition demo, enter an API key on the landing page to exercise the live GPT-5.6 role adapters and live transcription. The fallback behavior should still be disclosed in the submission video and logs.
 
 ## Required Devpost feedback field
 

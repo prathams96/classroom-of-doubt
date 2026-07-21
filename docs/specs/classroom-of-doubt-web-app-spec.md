@@ -10,7 +10,7 @@ Canonical terminology: [`CONTEXT.md`](../../CONTEXT.md)
 
 Classroom of Doubt is a review-and-mastery experience for self-directed high-school and university Learners. Instead of receiving explanations from an AI tutor, the Learner teaches three AI Classmates who each hold a different hidden Misconception about a topic the Learner has already studied.
 
-The Learner has eight Teaching Turns to infer each Misconception, adapt their explanation, and repair the Classmates' reasoning. Push-to-Talk is the primary input: speech is transcribed live into an editable Draft Explanation before it becomes a Teaching Turn. The session concludes with unseen Exit Tickets that test whether each Classmate can transfer the repaired understanding to a new problem. The Learner receives a formative Mastery Report grounded in specific transcript evidence, not an opaque score.
+The Learner has eight Teaching Turns to infer each Misconception, adapt their explanation, and repair the Classmates' reasoning. Voice input offers Hold to talk and Auto-stop after silence, with speech transcribed live into an editable explanation draft before it becomes a Teaching Turn. The session concludes with an unseen transfer check that tests whether each Classmate can carry repaired understanding to a new problem. The Learner receives a formative Mastery Report grounded in specific transcript evidence, not an opaque score.
 
 The product's differentiator is not merely “teach an AI.” It is a misconception-diagnosis game with multiple simulated minds, application-controlled Belief States, selective evidence-based updates, transfer checks, and an auditable explanation of what the Learner successfully changed.
 
@@ -100,11 +100,11 @@ Classroom of Doubt is a formative review experience. It does not certify mastery
 - Three curated STEM Concept Packs
 - Three Classmates per Teaching Session
 - Eight-turn Teaching Budget
-- Push-to-Talk live transcription with `gpt-realtime-whisper`
-- Editable Draft Explanations
+- Hold-to-talk and Auto-stop-after-silence transcription with `gpt-realtime-whisper`
+- Editable explanation drafts
 - Typed fallback input
-- Whole-class and targeted Teaching Turns
-- Once-per-session Observe action
+- Whole-class, single-Classmate, and selected-group Teaching Turns
+- Once-per-session clue spotlight
 - Diagnosis Notebook
 - Application-controlled Belief States and Evidence Gates
 - GPT-5.6 orchestration, acting, evaluation, transfer, and reporting roles
@@ -125,7 +125,7 @@ Classroom of Doubt is a formative review experience. It does not certify mastery
 - Runtime Concept Pack generation or an authoring UI
 - Web browsing during sessions
 - Classmate speech output or full duplex voice conversation
-- Always-on microphones, voice activity detection, or interruptions
+- Always-on microphones, server-side voice activity detection, or interruptions
 - Multi-user or collaborative classrooms
 - User-created Classmates
 - Dark mode or theme customization
@@ -168,10 +168,10 @@ All candidate Misconceptions require subject-matter review before being marked p
 2. The Session Briefing explains the topic, Teaching Budget, voice behavior, and formative nature of the result.
 3. The Learner grants microphone permission or selects typed fallback.
 4. Three Classmates introduce themselves through short Initial Claims containing diagnostic clues.
-5. The Learner teaches the whole class or a selected Classmate using Push-to-Talk or text.
+5. The Learner teaches the whole class, one Classmate, or a selected group using Hold to talk, Auto-stop after silence, or text.
 6. The application evaluates the teaching against hidden Evidence Gates, updates Belief States deterministically, and generates one or two relevant Classmate responses.
 7. The Learner updates the Diagnosis Notebook at any time without spending a turn.
-8. Once per session, the Learner may spend a Teaching Turn on Observe to highlight an existing transcript clue.
+8. Once per session, the Learner may spend a Teaching Turn on the clue spotlight to highlight the newest message from a Classmate whose reasoning still needs evidence.
 9. The Learner ends early or uses all eight Teaching Turns.
 10. The Learner must provide a specific diagnosis for each Classmate.
 11. Each Classmate independently answers an unseen Exit Ticket.
@@ -217,7 +217,7 @@ Unknown, expired, or malformed session links render a dedicated “This classroo
 
 - Topic title and compact reference summary
 - Three Classmate cards with names, avatars, visible Interaction Profiles, and short introductions
-- Rules: three hidden Misconceptions, eight turns, one Observe action, Exit Tickets at the end
+- Rules: three hidden Misconceptions, eight turns, one clue spotlight, and a transfer check at the end
 - Input explanation: voice is primary; transcript can be corrected before sending
 - Microphone preflight control
 - Privacy disclosure: audio is sent to OpenAI for transcription and is not retained by Classroom of Doubt
@@ -238,14 +238,14 @@ Unknown, expired, or malformed session links render a dedicated “This classroo
 - Left rail: collapsible Diagnosis Notebook
 - Center: shared classroom transcript and teaching composer
 - Right rail: three persistent Classmate cards
-- Bottom center: target selector, Push-to-Talk control, Draft Explanation editor, Send control
+- Bottom center: audience picker, voice-mode control, explanation editor, and Submit control
 
 #### Mobile layout
 
 - Transcript remains primary.
 - Classmates and Diagnosis Notebook open as accessible bottom sheets.
 - Teaching Turn markers remain visible as a compact counter plus progress glyphs.
-- Push-to-Talk stays within comfortable thumb reach and remains clear of browser safe areas.
+- Voice controls stay within comfortable thumb reach and remain clear of browser safe areas.
 
 #### Classmate cards
 
@@ -262,7 +262,7 @@ Cards must not reveal Misconception names, Evidence Gates, numeric confidence, o
 #### Transcript
 
 - Learner turns and Classmate responses are visually distinct and semantically labeled.
-- Targeted turns state their target.
+- Targeted turns state their selected audience.
 - Transcript entries have stable IDs for evidence linking.
 - Streaming responses expose an accessible “responding” status.
 - No raw chain-of-thought, hidden prompt, or model rationale is displayed or stored.
@@ -283,9 +283,9 @@ Cards must not reveal Misconception names, Evidence Gates, numeric confidence, o
 
 The report must not display a single aggregate percentage, letter grade, percentile, or leaderboard position.
 
-## 10. Push-to-Talk specification
+## 10. Voice input specification
 
-Push-to-Talk is the primary Teaching Turn input. It is transcription-only, not a spoken AI conversation.
+Voice input is transcription-only, not a spoken AI conversation. Hold to talk is the explicit-stop mode; Auto-stop after silence uses a local microphone level monitor and still creates an editable draft before submission.
 
 ### 10.1 Interaction states
 
@@ -296,7 +296,7 @@ stateDiagram-v2
     RequestingPermission --> Recording: permission granted
     RequestingPermission --> TextFallback: denied or unavailable
     Ready --> Recording: start recording
-    Recording --> Finalizing: stop or 90-second limit
+    Recording --> Finalizing: release, silence, Submit, or 90-second limit
     Recording --> Ready: cancel
     Finalizing --> ReviewDraft: final transcript received
     Finalizing --> TranscriptionError: failed or empty
@@ -309,9 +309,9 @@ stateDiagram-v2
 
 ### 10.2 Controls
 
-- Primary button label when idle: **Hold to teach** on pointer-capable devices and **Tap to teach** on touch-first devices.
+- Primary button labels: **Hold to talk** for explicit-stop mode and **Start voice** for Auto-stop after silence.
 - Keyboard shortcut: press and hold Space while focus is not inside a text field; release to stop.
-- Touch interaction may use tap-to-start/tap-to-stop to avoid requiring a long physical hold.
+- Auto-stop ends after about 1.3 seconds of detected silence; Hold to talk ends on release, Submit, or the 90-second safety limit.
 - A visible recording timer counts up to 90 seconds.
 - Cancel is always available and requires no confirmation.
 - Stop is automatic at 90 seconds, followed by transcript finalization.
@@ -332,13 +332,13 @@ stateDiagram-v2
 - Model: `gpt-realtime-whisper`
 - Session type: transcription
 - Browser transport: WebRTC
-- Turn detection: disabled; audio is committed manually when Push-to-Talk stops
+- Turn detection: omitted for `gpt-realtime-whisper`; Hold to talk and Auto-stop after silence both commit audio from the browser
 - Initial transcription delay target: `medium`, to be adjusted only after representative audio evaluation
 - Language hint: English for the MVP
 - The server must provide short-lived, least-privilege connection authorization; the browser must never receive the application's standard OpenAI API key.
 - Raw audio streams to the transcription service and is not persisted by the application server, browser storage, analytics, or session store.
 
-This design follows OpenAI's [Realtime transcription guide](https://developers.openai.com/api/docs/guides/realtime-transcription), which identifies `gpt-realtime-whisper` as the lowest-latency streaming transcription path, supports browser WebRTC, and recommends manual buffer commits when turn detection is disabled.
+This design follows OpenAI's [Realtime transcription guide](https://developers.openai.com/api/docs/guides/realtime-transcription), which identifies `gpt-realtime-whisper` for streaming transcription and requires the client to commit audio because this transcription model does not support server-side turn detection.
 
 ### 10.5 Fallbacks
 
@@ -406,9 +406,9 @@ Examples of insufficient diagnoses: “They are confused,” “probability,” 
 
 - Available once per Teaching Session.
 - Consumes one Teaching Turn.
-- Highlights one relevant clue already present in the transcript.
+- Highlights the newest message from a Classmate whose reasoning is not yet repaired; if all current reasoning is repaired, the action is unavailable rather than replaying an old clue.
 - Does not name a Misconception, add new subject content, or change a Belief State.
-- The highlighted clue receives a visual annotation and an accessible explanation such as “This statement may reveal how Maya connects recent outcomes to the next event.”
+- The transcript scrolls to the highlighted message and receives a visual annotation plus an accessible explanation such as “Compare this latest message with your explanation. What rule is this Classmate still applying?”
 
 ## 13. Belief State model
 
@@ -568,7 +568,7 @@ Avoid:
 - Semantic headings, landmarks, form labels, and live regions
 - Transcript entries labeled with speaker and target
 - Classmate cues expressed in text, not animation or color alone
-- Push-to-Talk operable without pointer precision
+- Voice modes operable without pointer precision
 - Typed input available without requiring microphone permission
 - Captions are intrinsic because all Learner audio becomes text
 - Reduced-motion support via `prefers-reduced-motion`
@@ -585,7 +585,7 @@ Avoid:
 - Tailwind CSS and accessible headless UI primitives
 - Next.js server routes for application APIs
 - OpenAI Responses API with GPT-5.6 for bounded text roles
-- OpenAI Realtime transcription with `gpt-realtime-whisper` for Push-to-Talk
+- OpenAI Realtime transcription with `gpt-realtime-whisper` for both voice modes
 - Runtime schemas for all API and model boundaries
 - TTL-capable production session store
 - In-memory session-store adapter for local development
@@ -1133,4 +1133,3 @@ These are verification tasks, not unresolved product decisions:
 - Run a privacy and minor-safety review before opening the demo beyond hackathon judges.
 - Confirm hosting and session-store providers meet the 24-hour deletion behavior.
 - Recheck current OpenAI model identifiers and deprecations immediately before deployment.
-

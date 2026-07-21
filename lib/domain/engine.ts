@@ -10,6 +10,7 @@ import type {
   LiveExitOverride,
   LiveResponseOverride,
   MasteryReport,
+  ObserveClue,
   Session,
   SessionMutationResult,
   Target,
@@ -194,7 +195,7 @@ export function activateSession(session: Session): Session {
   return next;
 }
 
-export function processTeachingTurn(session: Session, pack: ConceptPack, input: { target: Target; text: string; source: "voice" | "text"; idempotencyKey: string; evidenceByClassmate?: Record<string, LiveEvidenceProposal[]>; responseClassmateIds?: string[]; responseOverrides?: Record<string, LiveResponseOverride> }): SessionMutationResult {
+export function processTeachingTurn(session: Session, pack: ConceptPack, input: { target: Target; targets?: string[]; text: string; source: "voice" | "text"; idempotencyKey: string; evidenceByClassmate?: Record<string, LiveEvidenceProposal[]>; responseClassmateIds?: string[]; responseOverrides?: Record<string, LiveResponseOverride> }): SessionMutationResult {
   const next = clone(session);
   const trimmed = input.text.trim();
   if (next.idempotency[input.idempotencyKey]) {
@@ -212,8 +213,12 @@ export function processTeachingTurn(session: Session, pack: ConceptPack, input: 
   const turnId = `turn-${turnNumber}`;
   const turnEvidence: EvidenceMatch[] = [];
   const respondingIds = new Set<string>();
-  const targetClassmate = next.classmates.find((classmate) => classmate.id === input.target);
-  const classmateIndexes = targetClassmate ? [next.classmates.indexOf(targetClassmate)] : next.classmates.map((_, index) => index);
+  const requestedTargetIds = input.targets?.length ? [...new Set(input.targets)] : input.target === "classroom" ? next.classmates.map((classmate) => classmate.id) : [input.target];
+  const selectedTargetIds = requestedTargetIds.filter((id) => next.classmates.some((classmate) => classmate.id === id));
+  if (!selectedTargetIds.length) throw new Error("Choose at least one Classmate before sending an explanation.");
+  const wholeClassSelected = selectedTargetIds.length === next.classmates.length;
+  const canonicalTarget: Target = wholeClassSelected ? "classroom" : selectedTargetIds[0];
+  const classmateIndexes = selectedTargetIds.map((id) => next.classmates.findIndex((classmate) => classmate.id === id));
 
   for (const classmateIndex of classmateIndexes) {
     const classmate = next.classmates[classmateIndex];
@@ -227,7 +232,7 @@ export function processTeachingTurn(session: Session, pack: ConceptPack, input: 
     classmate.beliefState = after;
     classmate.visibleCue = publicCue(after);
     classmate.recentSpeaking = false;
-    if (evidence.length || targetClassmate || input.responseClassmateIds?.includes(classmate.id)) respondingIds.add(classmate.id);
+    if (evidence.length || selectedTargetIds.includes(classmate.id) || input.responseClassmateIds?.includes(classmate.id)) respondingIds.add(classmate.id);
     if (before !== after) {
       evidence.filter((match) => match.verdict !== "irrelevant").forEach((transitionEvidence) => {
         next.transitions.push({ id: `transition-${next.transitions.length + 1}`, classmateId: classmate.id, misconceptionId: classmate.misconceptionId, priorState: before, nextState: after, gateId: transitionEvidence.gateId, evidence: transitionEvidence, turnId });
@@ -235,13 +240,13 @@ export function processTeachingTurn(session: Session, pack: ConceptPack, input: 
     }
   }
 
-  if (!targetClassmate && respondingIds.size === 0) respondingIds.add(next.classmates[(turnNumber - 1) % next.classmates.length].id);
+  if (respondingIds.size === 0) respondingIds.add(next.classmates[(turnNumber - 1) % next.classmates.length].id);
   const responseIds = [...respondingIds].slice(0, 2);
   responseIds.forEach((id) => { const classmate = next.classmates.find((item) => item.id === id); if (classmate) classmate.recentSpeaking = true; });
-  const learnerEntry: TranscriptEntry = { id: turnId, speaker: "learner", speakerName: "You", target: input.target, text: trimmed, turnNumber, kind: "teaching" };
+  const learnerEntry: TranscriptEntry = { id: turnId, speaker: "learner", speakerName: "You", target: canonicalTarget, targets: selectedTargetIds, text: trimmed, turnNumber, kind: "teaching" };
   next.transcript.push(learnerEntry);
   const responses = responseIds.map((id, index) => appendResponse(next, id, turnNumber, pack, trimmed, index, input.responseOverrides?.[id]));
-  const turn: TeachingTurn = { id: turnId, idempotencyKey: input.idempotencyKey, target: input.target, text: trimmed, source: input.source, status: "completed", createdAt: new Date().toISOString(), evidence: turnEvidence };
+  const turn: TeachingTurn = { id: turnId, idempotencyKey: input.idempotencyKey, target: canonicalTarget, targets: selectedTargetIds, text: trimmed, source: input.source, status: "completed", createdAt: new Date().toISOString(), evidence: turnEvidence };
   next.turns.push(turn);
   next.idempotency[input.idempotencyKey] = turnId;
   next.remainingTurns -= 1;
@@ -250,27 +255,31 @@ export function processTeachingTurn(session: Session, pack: ConceptPack, input: 
   return { session: next, responses };
 }
 
-export function observeSession(session: Session, pack: ConceptPack): { session: Session; clue: { entryId: string; speakerName: string; text: string; note: string } } {
+function observeCandidate(session: Session): TranscriptEntry | undefined {
+  const unresolvedIds = new Set(session.classmates.filter((classmate) => classmate.beliefState !== "repaired").map((classmate) => classmate.id));
+  return [...session.transcript].reverse().find((entry) => entry.speaker === "classmate" && entry.kind !== "observe" && typeof entry.target === "string" && unresolvedIds.has(entry.target));
+}
+
+export function observeSession(session: Session, pack: ConceptPack): { session: Session; clue: ObserveClue } {
   if (session.observeUsed) throw new Error("Observe is already used");
   if (session.remainingTurns <= 0) throw new Error("The Teaching Budget is empty.");
   const next = clone(session);
-  const claim = next.transcript.find((entry) => entry.kind === "claim");
-  if (!claim) throw new Error("There is no clue to observe yet.");
+  const candidate = observeCandidate(next);
+  if (!candidate) throw new Error("There is no unresolved Classmate clue to spotlight right now. Keep teaching or move to diagnosis.");
+  const profile = pack.classmateProfiles.find((item) => item.id === candidate.target);
+  const clue: ObserveClue = {
+    entryId: candidate.id,
+    speakerName: candidate.speakerName,
+    text: candidate.text,
+    note: profile?.name === "Maya" ? "Compare Maya's latest message with your explanation. What rule is she still applying?" : "Compare this latest message with your explanation. What rule is this Classmate still applying?",
+  };
+  next.observeClue = clue;
   next.observeUsed = true;
   next.remainingTurns -= 1;
   next.version += 1;
   next.status = next.remainingTurns === 0 ? "diagnoses_required" : "active";
-  const profile = pack.classmateProfiles.find((item) => item.name === claim.speakerName);
-  next.transcript.push({ id: `observe-${next.version}`, speaker: "system", speakerName: "Classroom note", target: claim.target, text: `Observe highlighted ${claim.speakerName}'s claim.`, kind: "observe", cue: "clue highlighted" });
-  return {
-    session: next,
-    clue: {
-      entryId: claim.id,
-      speakerName: claim.speakerName,
-      text: claim.text,
-      note: profile?.name === "Maya" ? "This statement may reveal how Maya connects recent outcomes to the next event." : "This statement may reveal how this Classmate connects a familiar rule to a new situation.",
-    },
-  };
+  next.transcript.push({ id: `observe-${next.version}`, speaker: "system", speakerName: "Clue spotlight", target: candidate.target, targets: candidate.targets, text: `Clue spotlight: ${candidate.speakerName}'s latest unresolved message.`, kind: "observe", cue: "clue spotlight" });
+  return { session: next, clue };
 }
 
 function evaluateDiagnosis(pack: ConceptPack, classmateId: string, text: string, override?: LiveDiagnosisOverride): Diagnosis {
@@ -333,6 +342,8 @@ export function toPublicSession(session: Session, pack: ConceptPack): import("./
     status: session.status,
     remainingTurns: session.remainingTurns,
     observeUsed: session.observeUsed,
+    observeAvailable: !session.observeUsed && session.remainingTurns > 0 && Boolean(observeCandidate(session)),
+    observeClue: session.observeClue,
     version: session.version,
     classmates: session.classmates.map((classmate, index) => {
       const profile = pack.classmateProfiles[index];

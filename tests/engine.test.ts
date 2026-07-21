@@ -71,6 +71,24 @@ describe("Classroom of Doubt learning engine", () => {
     expect(result.responses.some((response) => response.speaker === "classmate")).toBe(true);
   });
 
+  it("applies one Teaching Turn to a selected group without targeting the whole classroom", () => {
+    const session = createSession(pack, "group-target-session");
+
+    const result = processTeachingTurn(session, pack, {
+      target: "maya",
+      targets: ["maya", "jonah"],
+      text: "Independent trials keep the same probability after a streak.",
+      source: "text",
+      idempotencyKey: "group-turn-1",
+    });
+
+    expect(result.session.turns[0].target).toBe("maya");
+    expect(result.session.turns[0].targets).toEqual(["maya", "jonah"]);
+    expect(result.session.classmates[0].gateStatuses["gf-independence"]).toBe("supports");
+    expect(result.session.classmates[1].gateStatuses["ie-definitions"]).toBe("irrelevant");
+    expect(result.session.classmates[2].gateStatuses["ev-long-run"]).toBe("irrelevant");
+  });
+
   it("accepts live evidence proposals only when they cite exact learner text", () => {
     const session = createSession(pack, "live-evidence-session");
     const text = "Independent trials keep the same probability after a streak.";
@@ -107,9 +125,35 @@ describe("Classroom of Doubt learning engine", () => {
     expect(observed.session.remainingTurns).toBe(7);
     expect(observed.session.observeUsed).toBe(true);
     expect(observed.session.classmates[0].beliefState).toBe(before);
-    expect(observed.clue.text).toContain("heads");
+    expect(observed.clue.entryId).toBe("claim-leila");
 
     expect(() => observeSession(observed.session, pack)).toThrow("Observe is already used");
+  });
+
+  it("spotlights the latest unresolved Classmate message instead of the oldest claim", () => {
+    const session = createSession(pack, "latest-clue-session");
+    const taught = processTeachingTurn(session, pack, {
+      target: "maya",
+      text: "Independent trials do not change one another. The next flip keeps the same probability even after a streak.",
+      source: "text",
+      idempotencyKey: "latest-clue-turn-1",
+    }).session;
+
+    const observed = observeSession(taught, pack);
+    expect(observed.clue.speakerName).toBe("Leila");
+    expect(observed.clue.entryId).toBe("claim-leila");
+    expect(observed.session.observeClue).toEqual(observed.clue);
+  });
+
+  it("does not offer a stale clue after every Classmate is repaired", () => {
+    let session = createSession(pack, "no-stale-clue-session");
+    session = processTeachingTurn(session, pack, { target: "maya", text: "Independent trials do not change one another. The next flip keeps the same probability even after a streak.", source: "text", idempotencyKey: "no-stale-clue-1" }).session;
+    session = processTeachingTurn(session, pack, { target: "jonah", text: "Independence means one event does not change the other's probability, and independent events can happen together. Mutually exclusive events cannot overlap.", source: "text", idempotencyKey: "no-stale-clue-2" }).session;
+    session = processTeachingTurn(session, pack, { target: "leila", text: "Expected value is a long-run average over many trials, not a guarantee for an individual outcome or a small number of trials.", source: "text", idempotencyKey: "no-stale-clue-3" }).session;
+
+    expect(session.classmates.every((classmate) => classmate.beliefState === "repaired")).toBe(true);
+    expect(toPublicSession(session, pack).observeAvailable).toBe(false);
+    expect(() => observeSession(session, pack)).toThrow("There is no unresolved Classmate clue");
   });
 
   it("returns the original result for a duplicate idempotency key", () => {

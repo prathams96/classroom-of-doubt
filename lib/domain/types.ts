@@ -75,10 +75,18 @@ export type TranscriptEntry = {
   speaker: "learner" | "classmate" | "system";
   speakerName: string;
   target?: Target;
+  targets?: string[];
   text: string;
   turnNumber?: number;
   kind?: "claim" | "teaching" | "response" | "observe" | "system";
   cue?: string;
+};
+
+export type ObserveClue = {
+  entryId: string;
+  speakerName: string;
+  text: string;
+  note: string;
 };
 
 export type EvidenceMatch = {
@@ -149,6 +157,7 @@ export type TeachingTurn = {
   id: string;
   idempotencyKey: string;
   target: Target;
+  targets?: string[];
   text: string;
   source: "voice" | "text";
   status: "completed" | "blocked";
@@ -201,6 +210,7 @@ export type Session = {
   status: SessionStatus;
   remainingTurns: number;
   observeUsed: boolean;
+  observeClue?: ObserveClue;
   version: number;
   classmates: ClassmateInstance[];
   transcript: TranscriptEntry[];
@@ -230,11 +240,12 @@ export type PublicSession = {
   status: SessionStatus;
   remainingTurns: number;
   observeUsed: boolean;
+  observeAvailable: boolean;
   version: number;
   classmates: PublicClassmate[];
   transcript: TranscriptEntry[];
   lastResponse?: { message: string; tone: "neutral" | "hopeful" | "caution" };
-  observeClue?: { entryId: string; speakerName: string; text: string; note: string };
+  observeClue?: ObserveClue;
 };
 
 export type SessionMutationResult = {

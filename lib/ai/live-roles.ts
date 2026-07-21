@@ -106,12 +106,13 @@ async function evaluateEvidence(pack: ConceptPack, classmateId: string, text: st
   return output.matches.slice(0, misconception.evidenceGates.length * 2);
 }
 
-async function orchestrate(pack: ConceptPack, session: Session, target: Target, text: string, apiKey: string): Promise<OrchestratorOutput> {
+async function orchestrate(pack: ConceptPack, session: Session, targetIds: string[], text: string, apiKey: string): Promise<OrchestratorOutput> {
   const classmates = session.classmates.map((classmate) => {
     const profile = classmateProfile(pack, classmate.id);
     return { id: classmate.id, name: profile?.name, participationStyle: profile?.participationStyle, visibleCue: classmate.visibleCue };
   });
-  const output = await callGPT5Structured<OrchestratorOutput>({ role: "orchestrator", apiKey, schemaName: "classroom_orchestration", schema: orchestratorSchema, prompt: `Choose zero, one, or two responders for this Teaching Turn. Respect the target, but do not reveal hidden state.\n\nTarget: ${target}\nClassmates: ${json(classmates)}\nLearner text: ${text}` });
+  const targetNames = classmates.filter((classmate) => targetIds.includes(classmate.id)).map((classmate) => classmate.name).join(", ");
+  const output = await callGPT5Structured<OrchestratorOutput>({ role: "orchestrator", apiKey, schemaName: "classroom_orchestration", schema: orchestratorSchema, prompt: `Choose zero, one, or two responders for this Teaching Turn. Respect the selected Classmates, but do not reveal hidden state.\n\nSelected Classmates: ${targetNames || "none"}\nClassmates: ${json(classmates)}\nLearner text: ${text}` });
   const validIds = new Set(session.classmates.map((classmate) => classmate.id));
   return { ...output, responders: output.responders.filter((id) => validIds.has(id)).slice(0, 2) };
 }
@@ -123,13 +124,14 @@ async function act(pack: ConceptPack, session: Session, classmateId: string, tex
   return { message: output.message.trim().slice(0, 240) || "I am still testing that explanation.", tone: output.tone };
 }
 
-export async function runLiveTeachingRoles(input: { pack: ConceptPack; session: Session; target: Target; text: string; apiKey: string }): Promise<LiveTeachingContext> {
+export async function runLiveTeachingRoles(input: { pack: ConceptPack; session: Session; target: Target; targets?: string[]; text: string; apiKey: string }): Promise<LiveTeachingContext> {
+  const targetIds = input.targets?.length ? input.targets : input.target === "classroom" ? input.session.classmates.map((classmate) => classmate.id) : [input.target];
   const [orchestration, ...evidenceResults] = await Promise.all([
-    orchestrate(input.pack, input.session, input.target, input.text, input.apiKey),
+    orchestrate(input.pack, input.session, targetIds, input.text, input.apiKey),
     ...input.session.classmates.map(async (classmate) => ({ classmateId: classmate.id, matches: await evaluateEvidence(input.pack, classmate.id, input.text, input.apiKey) })),
   ]);
   const responseClassmateIds = new Set(orchestration.responders);
-  if (input.target !== "classroom" && input.session.classmates.some((classmate) => classmate.id === input.target)) responseClassmateIds.add(input.target);
+  targetIds.forEach((targetId) => responseClassmateIds.add(targetId));
   const responseOverrides = Object.fromEntries(await Promise.all([...responseClassmateIds].map(async (classmateId) => [classmateId, await act(input.pack, input.session, classmateId, input.text, input.apiKey)]))) as Record<string, LiveResponseOverride>;
   return { evidenceByClassmate: Object.fromEntries(evidenceResults.map((result) => [result.classmateId, result.matches])), responseClassmateIds: [...responseClassmateIds], responseOverrides };
 }

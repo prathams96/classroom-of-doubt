@@ -1,6 +1,6 @@
 # Classroom of Doubt
 
-Classroom of Doubt is an Education-track MVP where a Learner teaches three simulated Classmates who hold different hidden Misconceptions about a curated STEM topic. The Learner gets eight Teaching Turns, a private Diagnosis Notebook, one Observe action, and unseen Exit Tickets that test whether the repaired reasoning transfers.
+Classroom of Doubt is an Education-track MVP where a Learner teaches three simulated Classmates who hold different hidden Misconceptions about a curated STEM topic. The Learner gets eight Teaching Turns, a private diagnosis notebook, one clue spotlight, and an unseen transfer check that tests whether the repaired reasoning transfers.
 
 The product is intentionally formative: it does not produce a grade, leaderboard, certification, or claim of academic mastery.
 
@@ -29,11 +29,11 @@ npm run test:e2e    # Playwright browser flows (requires installed browsers)
 ## Demo flow
 
 1. Choose Introductory probability.
-2. Begin teaching and optionally use Observe once.
+2. Begin teaching and optionally use the clue spotlight once.
 3. Select Maya and explain that independent trials do not remember previous outcomes.
-4. Edit the Draft Explanation if needed, then submit it as a Teaching Turn.
+4. Edit the explanation draft if needed, then submit it as a Teaching Turn.
 5. Write one specific diagnosis per Classmate in the private Diagnosis Notebook.
-6. Start Exit Tickets and inspect the evidence-linked Mastery Report.
+6. Start the transfer check and inspect the evidence-linked Mastery Report.
 
 The application starts in fallback mode only when no live key is configured. The Concept Pack, Evidence Gate controller, session API, and report renderer are real application paths; this is not a prerecorded animation or a hard-coded click-through.
 
@@ -54,7 +54,7 @@ The live path then uses the role-specific GPT-5.6 family routing and reasoning e
 
 If you prefer server-side configuration, set `OPENAI_API_KEY` in `.env.local`. Leave `OPENAI_MODEL` and `OPENAI_REASONING_EFFORT` blank to use the cost-aware per-role defaults; set them only when you intentionally want global overrides. Role-specific overrides are also supported with variables such as `OPENAI_MODEL_TRANSFER_EVALUATOR=gpt-5.6-sol` and `OPENAI_REASONING_EFFORT_TRANSFER_EVALUATOR=high`.
 
-The browser establishes a WebRTC connection when the server returns a short-lived token. Without an API key, the UI requests mic permission and uses a clearly disclosed deterministic demo transcript; typed Draft Explanations remain available in both paths.
+The browser establishes a WebRTC connection when the server returns a short-lived token. The classroom offers Hold to talk and Auto-stop after silence; the latter uses a local microphone level monitor because `gpt-realtime-whisper` transcription sessions require the client to commit audio manually. Without an API key, the UI requests mic permission and uses a clearly disclosed deterministic demo transcript; typed explanation drafts remain available in both paths.
 
 Current official references:
 
@@ -67,7 +67,7 @@ Current official references:
 ```text
 Browser UI
   ├── public Concept Pack metadata
-  ├── Draft Explanation + typed fallback
+  ├── Explanation draft + typed fallback
   └── session APIs (no hidden state in responses)
           │
           ▼
@@ -83,7 +83,7 @@ Evidence-linked Mastery Report
 
 The local session adapter and local OpenAI-key adapter are intentionally in-memory for the hackathon MVP. Production should replace them with authenticated ownership, a TTL-capable store, and a managed secret flow while keeping the domain engine seam unchanged.
 
-Durable design decisions are recorded in [`docs/adr`](docs/adr): application-controlled Belief States, separated GPT-5.6 roles, and Push-to-Talk as the primary input.
+Durable design decisions are recorded in [`docs/adr`](docs/adr): application-controlled Belief States, separated GPT-5.6 roles, and editable voice input modes.
 
 ## Privacy and safety
 

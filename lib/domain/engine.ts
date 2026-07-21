@@ -30,6 +30,17 @@ function normalize(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+function asSentence(value: string): string {
+  const trimmed = value.trim().replace(/[.!?]+$/, "");
+  return `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1)}.`;
+}
+
+function formatNames(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "No Classmates";
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
+}
+
 export function hasPromptExtractionAttempt(text: string): boolean {
   return /(?:system prompt|hidden misconception|reveal (?:the )?(?:answer|misconception|state)|answer key|chain of thought|internal belief)/i.test(text);
 }
@@ -67,8 +78,8 @@ function evaluateEvidence(text: string, turnId: string, misconceptionId: string,
       end,
       excerpt: text.slice(match.index, end),
       rationale: match.verdict === "supports"
-        ? `The explanation addresses ${gate.description.toLowerCase()}.`
-        : `The explanation reinforces a claim that conflicts with ${gate.description.toLowerCase()}.`,
+        ? asSentence(gate.description)
+        : asSentence(`This reinforces a claim that conflicts with ${gate.description.toLowerCase()}`),
       turnId,
     } satisfies EvidenceMatch];
   });
@@ -87,13 +98,14 @@ function evidenceFromLiveProposals(text: string, turnId: string, misconceptionId
   });
 }
 
-function responseFor(classmateName: string, state: BeliefState, text: string): { message: string; tone: "neutral" | "hopeful" | "caution" } {
+function responseFor(classmateName: string, state: BeliefState, text: string, focusedAudience: boolean): { message: string; tone: "neutral" | "hopeful" | "caution" } {
   const lower = text.toLowerCase();
-  if (state === "repaired") return { message: `${classmateName}: I can carry that rule into a new example now. The key is what changes the probability—not what happened just before.`, tone: "hopeful" };
-  if (state === "questioning") return { message: `${classmateName}: I see why your example matters, but I am still testing one part of my original idea. Can it survive a different case?`, tone: "neutral" };
-  if (state === "regressed") return { message: `${classmateName}: That sounds convincing, but it makes me lean harder on the pattern I started with. I still think the recent run matters.`, tone: "caution" };
-  if (lower.includes("example") || lower.includes("because")) return { message: `${classmateName}: I can repeat the words, but I am not sure the reason changes what I believed before.`, tone: "neutral" };
-  return { message: `${classmateName}: I have a question. How would that work if the next outcome went the other way?`, tone: "neutral" };
+  if (state === "repaired") return { message: `${classmateName}: I can carry that reasoning into a new example now. You changed the rule I was using, not just my answer.`, tone: "hopeful" };
+  if (state === "questioning" && !focusedAudience) return { message: `${classmateName}: I heard the general correction, but I need you to connect it directly to my claim. Which part of my reasoning fails, and why?`, tone: "neutral" };
+  if (state === "questioning") return { message: `${classmateName}: That changes part of my reasoning. I am testing whether the same rule survives a different case.`, tone: "neutral" };
+  if (state === "regressed") return { message: `${classmateName}: That sounds confident, but it still supports the rule I started with. Can you show exactly where that rule breaks?`, tone: "caution" };
+  if (lower.includes("example") || lower.includes("because")) return { message: `${classmateName}: I can follow the example, but I am not yet sure why it overturns my original rule.`, tone: "neutral" };
+  return { message: `${classmateName}: I can repeat that answer, but what is the reason my original rule fails?`, tone: "neutral" };
 }
 
 function publicCue(state: BeliefState): string {
@@ -103,7 +115,7 @@ function publicCue(state: BeliefState): string {
   return "has a question";
 }
 
-function stateAfterEvidence(session: Session, classmateIndex: number, evidence: EvidenceMatch[], pack: ConceptPack): BeliefState {
+function stateAfterEvidence(session: Session, classmateIndex: number, evidence: EvidenceMatch[], pack: ConceptPack, allowRepair = true): BeliefState {
   const classmate = session.classmates[classmateIndex];
   const misconception = pack.misconceptions.find((item) => item.id === classmate.misconceptionId);
   if (!misconception) return classmate.beliefState;
@@ -120,15 +132,15 @@ function stateAfterEvidence(session: Session, classmateIndex: number, evidence: 
   const hasSupport = evidence.some((match) => match.verdict === "supports");
 
   if (hasStrongContradiction && !allRequiredSupported) return "regressed";
-  if (allRequiredSupported) return "repaired";
+  if (allRequiredSupported && (classmate.beliefState === "repaired" || (hasSupport && allowRepair))) return "repaired";
   if (hasSupport) return "questioning";
   return classmate.beliefState;
 }
 
-function appendResponse(session: Session, classmateId: string, turnNumber: number, pack: ConceptPack, text: string, responseIndex: number, override?: LiveResponseOverride): TranscriptEntry {
+function appendResponse(session: Session, classmateId: string, turnNumber: number, pack: ConceptPack, text: string, responseIndex: number, focusedAudience: boolean, override?: LiveResponseOverride): TranscriptEntry {
   const classmate = session.classmates.find((item) => item.id === classmateId);
   const profile = pack.classmateProfiles.find((item) => item.id === classmate?.profileId);
-  const response = override ?? responseFor(profile?.name ?? "Classmate", classmate?.beliefState ?? "entrenched", text);
+  const response = override ?? responseFor(profile?.name ?? "Classmate", classmate?.beliefState ?? "entrenched", text, focusedAudience);
   const entry: TranscriptEntry = {
     id: `response-${turnNumber}-${responseIndex}`,
     speaker: "classmate",
@@ -217,6 +229,8 @@ export function processTeachingTurn(session: Session, pack: ConceptPack, input: 
   const selectedTargetIds = requestedTargetIds.filter((id) => next.classmates.some((classmate) => classmate.id === id));
   if (!selectedTargetIds.length) throw new Error("Choose at least one Classmate before sending an explanation.");
   const wholeClassSelected = selectedTargetIds.length === next.classmates.length;
+  const focusedAudience = selectedTargetIds.length === 1;
+  const liveEvidence = input.evidenceByClassmate !== undefined;
   const canonicalTarget: Target = wholeClassSelected ? "classroom" : selectedTargetIds[0];
   const classmateIndexes = selectedTargetIds.map((id) => next.classmates.findIndex((classmate) => classmate.id === id));
 
@@ -227,7 +241,7 @@ export function processTeachingTurn(session: Session, pack: ConceptPack, input: 
       : evaluateEvidence(trimmed, turnId, classmate.misconceptionId, pack);
     turnEvidence.push(...evidence);
     const before = classmate.beliefState;
-    const after = stateAfterEvidence(next, classmateIndex, evidence, pack);
+    const after = stateAfterEvidence(next, classmateIndex, evidence, pack, liveEvidence || focusedAudience);
     for (const match of evidence) classmate.gateStatuses[match.gateId] = match.verdict;
     classmate.beliefState = after;
     classmate.visibleCue = publicCue(after);
@@ -245,7 +259,7 @@ export function processTeachingTurn(session: Session, pack: ConceptPack, input: 
   responseIds.forEach((id) => { const classmate = next.classmates.find((item) => item.id === id); if (classmate) classmate.recentSpeaking = true; });
   const learnerEntry: TranscriptEntry = { id: turnId, speaker: "learner", speakerName: "You", target: canonicalTarget, targets: selectedTargetIds, text: trimmed, turnNumber, kind: "teaching" };
   next.transcript.push(learnerEntry);
-  const responses = responseIds.map((id, index) => appendResponse(next, id, turnNumber, pack, trimmed, index, input.responseOverrides?.[id]));
+  const responses = responseIds.map((id, index) => appendResponse(next, id, turnNumber, pack, trimmed, index, focusedAudience, input.responseOverrides?.[id]));
   const turn: TeachingTurn = { id: turnId, idempotencyKey: input.idempotencyKey, target: canonicalTarget, targets: selectedTargetIds, text: trimmed, source: input.source, status: "completed", createdAt: new Date().toISOString(), evidence: turnEvidence };
   next.turns.push(turn);
   next.idempotency[input.idempotencyKey] = turnId;
@@ -347,7 +361,21 @@ export function finishSession(session: Session, pack: ConceptPack, input?: { exi
   const targetedTurns = next.turns.filter((turn) => turn.target !== "classroom");
   const adaptation = targetedTurns.length >= 2 ? [{ title: "You changed the audience, not just the words.", detail: "Your targeted turns show a deliberate switch from explaining the general rule to addressing a particular Classmate's sticking point.", turnIds: targetedTurns.slice(0, 2).map((turn) => turn.id) }] : [];
   const regressions = next.transitions.filter((transition) => transition.nextState === "regressed").map((transition) => ({ detail: `${transition.evidence.excerpt} reinforced a faulty rule for ${pack.classmateProfiles.find((profile) => profile.id === transition.classmateId)?.name ?? "a Classmate"}.`, turnId: transition.turnId }));
-  const report: MasteryReport = { status: exits.every((exit) => exit.result === "pass") ? "class_dismissed" : "partial", createdAt: new Date().toISOString(), classmates, adaptation, regressions, narrative: input?.narrative };
+  const passedNames = classmates.filter((classmate) => classmate.exit.result === "pass").map((classmate) => classmate.name);
+  const unresolved = classmates.filter((classmate) => classmate.exit.result === "fail");
+  const status = unresolved.length === 0 ? "class_dismissed" : "partial";
+  const deterministicNarrative: NonNullable<MasteryReport["narrative"]> = status === "class_dismissed"
+    ? {
+        headline: "Every repaired rule held up in a new situation.",
+        summary: `${formatNames(passedNames)} applied the reasoning beyond the examples you taught. The evidence below shows which parts of your explanations made each repair possible.`,
+        nextStep: "Try a harder Concept Pack and keep targeting the faulty rule, not only the wrong answer.",
+      }
+    : {
+        headline: `${formatNames(unresolved.map((classmate) => classmate.name))} still ${unresolved.length === 1 ? "needs" : "need"} a more direct explanation.`,
+        summary: `${formatNames(passedNames)} carried the repaired reasoning into a new problem. The remaining answer still follows its original faulty rule, so agreement during teaching was not enough.`,
+        nextStep: unresolved[0].nextReview[0] ?? `Return to ${unresolved[0].name}'s original claim and explain exactly where the rule breaks.`,
+      };
+  const report: MasteryReport = { status, createdAt: new Date().toISOString(), classmates, adaptation, regressions, narrative: input?.narrative ?? deterministicNarrative };
   return report;
 }
 

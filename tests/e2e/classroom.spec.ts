@@ -8,9 +8,9 @@ test("learner can run a typed partial classroom and receive evidence", async ({ 
   await page.getByRole("button", { name: "Begin teaching" }).click();
   await expect(page.getByRole("log", { name: "Classroom transcript" })).toContainText("Maya");
 
+  await page.getByRole("button", { name: "Explain only to Maya" }).click();
   await page.getByRole("textbox", { name: "Your explanation" }).fill("Independent trials do not change one another. The next flip keeps the same probability even after a streak.");
   await page.getByRole("button", { name: "Submit explanation" }).click();
-  await page.getByRole("button", { name: "Maya", exact: true }).click();
   await page.getByRole("button", { name: "Jonah", exact: true }).click();
   await expect(page.getByText("Maya + Jonah will hear this explanation.")).toBeVisible();
   await expect(page.getByText("ready to transfer").first()).toBeVisible();

@@ -46,7 +46,7 @@ export default function LandingPage() {
           </div>
           <div className="classroom-preview" aria-label="Preview of a classroom investigation">
             <div className="preview-board">
-              <p>Three minds.<br />One topic.<br /><span>Find the clue.</span></p>
+              <p>Three minds.<br />One topic.<br /><span>Find the faulty rule.</span></p>
             </div>
             <div className="preview-classmates">
               <div className="preview-person"><Avatar avatarKey="sun" name="Maya" /><span>Maya</span></div>

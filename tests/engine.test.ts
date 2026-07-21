@@ -89,6 +89,31 @@ describe("Classroom of Doubt learning engine", () => {
     expect(result.session.classmates[2].gateStatuses["ev-long-run"]).toBe("irrelevant");
   });
 
+  it("uses whole-class fallback teaching to create doubt, then requires a focused repair", () => {
+    const session = createSession(pack, "fallback-adaptation-session");
+    const explanation = "Independent trials do not change one another. The next flip keeps the same probability even after a streak.";
+
+    const broad = processTeachingTurn(session, pack, {
+      target: "classroom",
+      text: explanation,
+      source: "text",
+      idempotencyKey: "broad-turn",
+    });
+
+    expect(broad.session.classmates[0].beliefState).toBe("questioning");
+    expect(broad.responses[0].text).toContain("connect it directly to my claim");
+
+    const focused = processTeachingTurn(broad.session, pack, {
+      target: "maya",
+      text: explanation,
+      source: "text",
+      idempotencyKey: "focused-turn",
+    });
+
+    expect(focused.session.classmates[0].beliefState).toBe("repaired");
+    expect(focused.responses[0].text).toContain("new example");
+  });
+
   it("accepts live evidence proposals only when they cite exact learner text", () => {
     const session = createSession(pack, "live-evidence-session");
     const text = "Independent trials keep the same probability after a streak.";
@@ -210,5 +235,7 @@ describe("Classroom of Doubt learning engine", () => {
     expect(report.classmates).toHaveLength(3);
     expect(report.classmates[0].exit.prompt).toContain("fair die");
     expect(["class_dismissed", "partial"]).toContain(report.status);
+    expect(report.narrative?.headline).toBeTruthy();
+    expect(report.narrative?.nextStep).toBeTruthy();
   });
 });

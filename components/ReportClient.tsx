@@ -35,7 +35,7 @@ function beliefStateLabel(state: string): string {
 }
 
 function diagnosisResultLabel(result?: string): string {
-  return ({ exact: "Specific diagnosis", close: "Mostly specific", too_vague: "Needs more detail" } as Record<string, string>)[result ?? ""] ?? "Diagnosis reviewed";
+  return ({ accurate: "Specific diagnosis", partially_accurate: "Partly specific", missed: "Different faulty rule", too_vague: "Needs more detail" } as Record<string, string>)[result ?? ""] ?? "Diagnosis unavailable";
 }
 
 function avatarKeyFor(classmateId: string): ClassmateProfile["avatarKey"] {

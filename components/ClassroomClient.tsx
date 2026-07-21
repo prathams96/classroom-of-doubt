@@ -155,7 +155,7 @@ export function ClassroomClient({ sessionId }: { sessionId: string }) {
   };
 
   if (error && !session) return <main className="session-shell"><header className="topbar"><Brand /></header><div className="closed-state"><div className="eyebrow">Session unavailable</div><h1>We could not load this Teaching Session.</h1><p>{error}</p><div className="closed-actions"><button className="button button-primary" type="button" onClick={() => window.location.reload()}>Try loading again</button><a className="button button-quiet" href="/">Choose another Concept Pack</a></div></div></main>;
-  if (!session) return <div className="loading-state" role="status"><h1>Setting the clues…</h1><p>Three Classmates are waiting for your first explanation.</p></div>;
+  if (!session) return <div className="loading-state" role="status"><h1>Opening the classroom…</h1><p>Three Classmates are waiting for your first explanation.</p></div>;
 
   const handleVoiceActiveChange = (active: boolean) => {
     if (active) voiceDraftBase.current = draft;

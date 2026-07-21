@@ -255,9 +255,25 @@ export function processTeachingTurn(session: Session, pack: ConceptPack, input: 
   return { session: next, responses };
 }
 
-function observeCandidate(session: Session): TranscriptEntry | undefined {
-  const unresolvedIds = new Set(session.classmates.filter((classmate) => classmate.beliefState !== "repaired").map((classmate) => classmate.id));
-  return [...session.transcript].reverse().find((entry) => entry.speaker === "classmate" && entry.kind !== "observe" && typeof entry.target === "string" && unresolvedIds.has(entry.target));
+function unresolvedClassmateIds(session: Session): Set<string> {
+  return new Set(session.classmates.filter((classmate) => classmate.beliefState !== "repaired").map((classmate) => classmate.id));
+}
+
+function observeCandidate(session: Session): { entry: TranscriptEntry; classmateId: string } | undefined {
+  const unresolvedIds = unresolvedClassmateIds(session);
+  const candidate = [...session.transcript].reverse().find((entry) => {
+    if (entry.speaker !== "classmate" || entry.kind === "observe") return false;
+    const entryTargetIds = entry.targets?.length ? entry.targets : entry.target && entry.target !== "classroom" ? [entry.target] : [];
+    return entryTargetIds.some((id) => unresolvedIds.has(id));
+  });
+  if (!candidate) return undefined;
+  const entryTargetIds = candidate.targets?.length ? candidate.targets : candidate.target && candidate.target !== "classroom" ? [candidate.target] : [];
+  const classmateId = entryTargetIds.find((id) => unresolvedIds.has(id));
+  return classmateId ? { entry: candidate, classmateId } : undefined;
+}
+
+function hasUnresolvedDoubts(session: Session): boolean {
+  return unresolvedClassmateIds(session).size > 0;
 }
 
 export function observeSession(session: Session, pack: ConceptPack): { session: Session; clue: ObserveClue } {
@@ -266,11 +282,11 @@ export function observeSession(session: Session, pack: ConceptPack): { session: 
   const next = clone(session);
   const candidate = observeCandidate(next);
   if (!candidate) throw new Error("There is no unresolved Classmate clue to spotlight right now. Keep teaching or move to diagnosis.");
-  const profile = pack.classmateProfiles.find((item) => item.id === candidate.target);
+  const profile = pack.classmateProfiles.find((item) => item.id === candidate.classmateId);
   const clue: ObserveClue = {
-    entryId: candidate.id,
-    speakerName: candidate.speakerName,
-    text: candidate.text,
+    entryId: candidate.entry.id,
+    speakerName: candidate.entry.speakerName,
+    text: candidate.entry.text,
     note: profile?.name === "Maya" ? "Compare Maya's latest message with your explanation. What rule is she still applying?" : "Compare this latest message with your explanation. What rule is this Classmate still applying?",
   };
   next.observeClue = clue;
@@ -278,7 +294,7 @@ export function observeSession(session: Session, pack: ConceptPack): { session: 
   next.remainingTurns -= 1;
   next.version += 1;
   next.status = next.remainingTurns === 0 ? "diagnoses_required" : "active";
-  next.transcript.push({ id: `observe-${next.version}`, speaker: "system", speakerName: "Clue spotlight", target: candidate.target, targets: candidate.targets, text: `Clue spotlight: ${candidate.speakerName}'s latest unresolved message.`, kind: "observe", cue: "clue spotlight" });
+  next.transcript.push({ id: `observe-${next.version}`, speaker: "system", speakerName: "Clue spotlight", target: candidate.classmateId, targets: candidate.entry.targets, text: `Clue spotlight: ${candidate.entry.speakerName}'s latest unresolved message.`, kind: "observe", cue: "clue spotlight" });
   return { session: next, clue };
 }
 
@@ -342,7 +358,7 @@ export function toPublicSession(session: Session, pack: ConceptPack): import("./
     status: session.status,
     remainingTurns: session.remainingTurns,
     observeUsed: session.observeUsed,
-    observeAvailable: !session.observeUsed && session.remainingTurns > 0 && Boolean(observeCandidate(session)),
+    observeAvailable: !session.observeUsed && session.remainingTurns > 0 && hasUnresolvedDoubts(session),
     observeClue: session.observeClue,
     version: session.version,
     classmates: session.classmates.map((classmate, index) => {

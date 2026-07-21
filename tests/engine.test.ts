@@ -130,6 +130,35 @@ describe("Classroom of Doubt learning engine", () => {
     expect(() => observeSession(observed.session, pack)).toThrow("Observe is already used");
   });
 
+  it("keeps the clue action available after a first turn when unresolved doubts remain", () => {
+    const session = createSession(pack, "observe-after-first-turn-session");
+    const taught = processTeachingTurn(session, pack, {
+      target: "classroom",
+      text: "Let's slow down and test the idea with a different example.",
+      source: "text",
+      idempotencyKey: "observe-after-first-turn-1",
+    }).session;
+
+    expect(taught.classmates.some((classmate) => classmate.beliefState !== "repaired")).toBe(true);
+    expect(toPublicSession(taught, pack).observeAvailable).toBe(true);
+  });
+
+  it("keeps the clue action available when an unresolved message addresses a group", () => {
+    const session = createSession(pack, "observe-group-message-session");
+    const taught = processTeachingTurn(session, pack, {
+      target: "classroom",
+      text: "Let's slow down and test the idea with a different example.",
+      source: "text",
+      idempotencyKey: "observe-group-message-1",
+    }).session;
+    const groupMessage = { target: "classroom" as const, targets: taught.classmates.map((classmate) => classmate.id) };
+    taught.transcript = taught.transcript.map((entry) => entry.speaker === "classmate" ? { ...entry, ...groupMessage } : entry);
+
+    expect(taught.classmates.some((classmate) => classmate.beliefState !== "repaired")).toBe(true);
+    expect(toPublicSession(taught, pack).observeAvailable).toBe(true);
+    expect(observeSession(taught, pack).clue.entryId).toBe("response-1-1");
+  });
+
   it("spotlights the latest unresolved Classmate message instead of the oldest claim", () => {
     const session = createSession(pack, "latest-clue-session");
     const taught = processTeachingTurn(session, pack, {

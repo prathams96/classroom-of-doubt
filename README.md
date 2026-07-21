@@ -10,6 +10,14 @@ The result is not a score. It is an evidence-linked learning report showing what
 
 **Classroom of Doubt is a misconception-diagnosis game for self-directed high-school and university Learners reviewing STEM material.**
 
+## Why learn by teaching?
+
+Classroom of Doubt builds on the learning-by-teaching effect: preparing an explanation forces a Learner to organize knowledge, retrieve the relevant reasoning, and notice gaps that can remain hidden during passive review.
+
+Kobayashi's meta-analysis, [*Learning by Preparing-to-Teach and Teaching*](https://onlinelibrary.wiley.com/doi/full/10.1111/jpr.12221), synthesized 28 studies comparing these activities with ordinary studying. It reported an estimated effect size of Hedges' *g* = 0.35 for preparing to teach and *g* = 0.56 when preparation was followed by teaching. The benefits appeared in both surface and deep learning and persisted on delayed measures.
+
+Classroom of Doubt turns that broad principle into an interactive challenge. The Learner does not deliver a rehearsed monologue to a passive audience: three Classmates respond, preserve different faulty rules, and create pressure to diagnose, retrieve, and revise the explanation.
+
 ## The experience
 
 1. **Meet three different minds.** Each Classmate begins with a plausible, curriculum-relevant misconception that remains hidden during teaching.
